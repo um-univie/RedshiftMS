@@ -1,0 +1,4 @@
+[build]
+rustflags = ["-C", "target-cpu=native", "-A", "warnings"]
+[net]
+git-fetch-with-cli = true

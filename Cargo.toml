@@ -1,0 +1,13 @@
+[package]
+name = "redshiftms"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+oxidems_lib = {git = "ssh://git@github.com/um-univie/oxidems-lib-dev.git", version = "0.1.0"}
+
+[profile.release]
+strip = true
+opt-level = 3
+#codegen-units = 1

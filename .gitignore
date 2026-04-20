@@ -1,0 +1,4 @@
+/target
+*.sh
+*.csv
+Cargo.lock
