@@ -2,22 +2,18 @@ use clap::{Parser, ValueEnum};
 use oxidems_lib::clustering::cluster::experiment::SpectralExperiment;
 use oxidems_lib::workflow::MassTolerance;
 use oxidems_lib::clustering::ms_rt::*;
-// ... other imports from your snippet
+use std::path::Path;
 
 #[derive(Parser, Debug)]
 #[command(name = "redshift-ms", version, about = "Mass spectrometry clustering CLI")]
 struct Args {
+    /// Input files or folders (supports shell globs like data/*.mgf)
+    #[arg(required = true, value_name = "INPUTS")]
+    inputs: Vec<String>,
+
     /// Experiment preset
     #[arg(short, long, value_enum, default_value_t = Preset::Proteomics)]
     preset: Preset,
-
-    /// Input folder to ingest files from (parallel)
-    #[arg(short, long)]
-    folder: Option<String>,
-
-    /// Specific MGF file to ingest
-    #[arg(short, long)]
-    file: Option<String>,
 
     /// Output CSV path
     #[arg(short, long, default_value = "results.csv")]
@@ -43,8 +39,7 @@ struct Args {
     #[arg(long, default_value_t = true)]
     filter_unknown: bool,
 
-    /// Threshold to transition from parallelism to sequential batch parsing, this is mainly for
-    /// memory reasons
+    /// Threshold to transition from parallelism to sequential batch parsing
     #[arg(long, default_value_t = 10000)]
     batch_threshold: usize,
 
@@ -55,6 +50,10 @@ struct Args {
     /// Use exact matching instead of heuristics
     #[arg(long)]
     exact: bool,
+
+    /// Print debug information
+    #[arg(long, default_value_t = true)]
+    verbose: bool
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, ValueEnum, Debug)]
@@ -66,6 +65,14 @@ enum Preset {
 
 fn main() {
     let args = Args::parse();
+
+    // Helpful check if for some reason required=true is bypassed or 
+    // you want to give specific advice on globbing
+    if args.inputs.is_empty() {
+        eprintln!("Error: No input files provided. Usage: redshift-ms <FILES/FOLDERS>");
+        std::process::exit(1);
+    }
+
     let start_time = std::time::Instant::now();
 
     // 1. Initialize Experiment based on preset
@@ -75,18 +82,30 @@ fn main() {
         Preset::Default => SpectralExperiment::default(),
     };
 
-    // 2. Ingest Data
-    if let Some(folder_path) = args.folder {
-        spectral_experiment.ingest_files_parallel(&folder_path);
+    // 2. Ingest Data 
+    // We iterate through all inputs. If it's a directory, we use the parallel 
+    // folder ingester. If it's a file, we ingest it directly.
+    for path_str in &args.inputs {
+        let path = Path::new(path_str);
+        if path.is_dir() {
+            spectral_experiment.ingest_files_parallel(path_str);
+        } else if path.is_file() {
+            spectral_experiment.ingest_file(path_str);
+        } else {
+            if args.verbose {
+                println!("Warning: Path {} is not a valid file or directory. Skipping.", path_str);
+            }
+        }
     }
 
-    if let Some(file_path) = args.file {
-        spectral_experiment.ingest_file(&file_path);
+    if args.verbose {
+        println!(
+            "Ingested {} spectra in {} s. Kept {}", 
+            spectral_experiment.total_spectra_ingested, 
+            start_time.elapsed().as_secs_f32(), 
+            spectral_experiment.spectra.len()
+        );
     }
-
-    println!("Ingested {} spectra in {} s. Kept {}",  spectral_experiment.total_spectra_ingested, start_time.elapsed().as_secs_f32(), spectral_experiment.spectra.len());
-
-
 
     // 3. Configure Experiment
     spectral_experiment.filter_unknown_charge = args.filter_unknown;
@@ -109,7 +128,6 @@ fn main() {
     // 5. Run and Write
     let clusters = spectral_experiment.cluster();
     
-    // Ensure .csv extension isn't duplicated
     let final_output = if args.output.ends_with(".csv") {
         args.output
     } else {
@@ -118,5 +136,7 @@ fn main() {
 
     spectral_experiment.write_results(&clusters, &final_output);
 
-    println!("Completed in {:?}", start_time.elapsed());
+    if args.verbose {
+        println!("Completed in {:?}", start_time.elapsed());
+    }
 }
