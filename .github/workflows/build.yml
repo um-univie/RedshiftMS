@@ -45,11 +45,6 @@ jobs:
             suffix: linux-aarch64-neoverse-n1
 
           # ── macOS ─────────────────────────────────────────────────────────
-          - os: macos-13          # Intel runner
-            target: x86_64-apple-darwin
-            cpu: x86-64
-            suffix: macos-x86_64
-
           - os: macos-latest      # Apple Silicon runner (M1/M2/M3)
             target: aarch64-apple-darwin
             cpu: apple-m1

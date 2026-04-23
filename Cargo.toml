@@ -1,6 +1,6 @@
 [package]
-name = "redshiftms"
-version = "0.1.0"
+name = "redshift-ms"
+version = "0.1.1"
 edition = "2024"
 
 [dependencies]

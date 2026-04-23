@@ -1,1 +1,106 @@
-# RedshiftMS
+<p align="center">
+  <img src="logo.png" alt="RedshiftMS logo" width="220"/>
+</p>
+
+<h1 align="center">RedshiftMS</h1>
+
+<p align="center">
+  A fast, cross-platform CLI for mass spectrometry spectral clustering.
+</p>
+
+---
+
+RedshiftMS clusters MS/MS spectra from MGF files (and folders of MGF files) and writes the results to a CSV. It is built on top of [oxidems-lib](https://github.com/um-univie/oxidems-lib) and ships pre-built binaries for Linux, macOS, and Windows — including AVX2/AVX-512 variants for modern CPUs.
+
+## Installation
+
+### Pre-built binaries (recommended)
+
+Download the binary for your platform from the [Releases](../../releases) page.
+
+| Platform | File |
+|---|---|
+| Linux x86_64 | `redshiftms-linux-x86_64` |
+| Linux x86_64 (AVX2) | `redshiftms-linux-x86_64-avx2` |
+| Linux x86_64 (AVX-512) | `redshiftms-linux-x86_64-avx512` |
+| Linux aarch64 | `redshiftms-linux-aarch64` |
+| Linux aarch64 (Neoverse N1) | `redshiftms-linux-aarch64-neoverse-n1` |
+| macOS Intel | `redshiftms-macos-x86_64` |
+| macOS Apple Silicon | `redshiftms-macos-aarch64` |
+| Windows x86_64 | `redshiftms-windows-x86_64.exe` |
+| Windows x86_64 (AVX2) | `redshiftms-windows-x86_64-avx2.exe` |
+
+Make the binary executable and optionally move it onto your `PATH`:
+
+```bash
+chmod +x redshiftms-linux-x86_64
+sudo mv redshiftms-linux-x86_64 /usr/local/bin/redshift-ms
+```
+
+### Build from source
+
+Requires a Rust toolchain
+
+```bash
+git clone https://github.com/um-univie/RedshiftMS
+cd RedshiftMS
+cargo build --release
+# binary at: target/release/redshiftms
+```
+
+## Usage
+
+```
+redshift-ms [OPTIONS] <INPUTS>...
+```
+
+`INPUTS` can be individual MGF files, directories, or shell globs. Directories are ingested in parallel.
+
+```bash
+# Single file
+redshift-ms data/run1.mgf
+
+# Multiple files
+redshift-ms data/run1.mgf data/run2.mgf
+or
+redshift-ms data/*.mgf
+
+# Entire folder
+redshift-ms data/
+
+# Shell glob
+redshift-ms data/*.mgf
+
+# Custom output and preset
+redshift-ms data/ --preset metabolomics --output clusters.csv
+```
+
+## Options
+
+| Flag | Default | Description |
+|---|---|---|
+| `-p, --preset` | `proteomics` | Experiment preset: `proteomics`, `metabolomics`, `default` |
+| `-o, --output` | `results.csv` | Output CSV path |
+| `-e, --epsilon` | `0.3` | Epsilon for the clustering engine (Lower values are more accurate but limit results)|
+| `--hash-size` | `800` | Hash size for the engine (Higher values are more accurate)|
+| `--tolerance` | `20.0` | Mass tolerance value (Estimate based on the instrument) |
+| `--ppm` | `true` | Interpret tolerance as PPM (set `--ppm false` for Da) |
+| `--filter-unknown` | `true` | Drop spectra with unknown precursor charge |
+| `--batch-threshold` | `10000` | Spectra count above which clustering switches to sequential batches (This is purely to save memory)|
+| `--approx-threshold` | `30000` | Spectra count above which approximate nearest-neighbour matching is used |
+| `--exact` | off | Force exact matching (disables hashing below the approx-threshold, to disable approximation set the approx-threshold to 0) |
+| `--verbose` | `true` | Print progress and timing information |
+
+## Output
+
+Results are written to a CSV file. Each row corresponds to a clustered spectrum and includes its cluster assignment alongside the source file and spectrum metadata.
+
+## Performance notes
+
+- Use an **AVX2** or **AVX-512** build on modern x86 hardware for the best throughput.
+- The `--approx-threshold` controls the crossover to approximate nearest-neighbour search — lower it to trade accuracy for speed on large datasets.
+- Folders are ingested in parallel by default; the `--batch-threshold` controls when the parser falls back to sequential batching.
+
+## License
+
+See [LICENSE](LICENSE).
