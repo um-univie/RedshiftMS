@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="logo.png" alt="RedshiftMS logo" width="220"/>
+  <img src="logo.png" alt="RedshiftMS logo" width="440"/>
 </p>
-
-<h1 align="center">RedshiftMS</h1>
 
 <p align="center">
   A fast, cross-platform CLI for mass spectrometry spectral clustering.
