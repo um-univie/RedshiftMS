@@ -10,4 +10,5 @@ oxidems_lib = {git = "ssh://git@github.com/um-univie/oxidems-lib-dev.git", versi
 [profile.release]
 strip = true
 opt-level = 3
-#codegen-units = 1
+codegen-units = 1
+lto="fat"

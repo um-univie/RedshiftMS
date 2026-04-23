@@ -1,0 +1,129 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.suffix }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ── Linux x86_64 ──────────────────────────────────────────────────
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            cpu: x86-64          # SSE2 baseline — widest compatibility
+            suffix: linux-x86_64
+
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            cpu: x86-64-v3       # AVX2 + FMA (Haswell 2013+)
+            suffix: linux-x86_64-avx2
+
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            cpu: x86-64-v4       # AVX-512 (Skylake-X / Zen 4+)
+            suffix: linux-x86_64-avx512
+
+          # ── Linux aarch64 ─────────────────────────────────────────────────
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            cpu: generic         # ARMv8-A NEON baseline
+            suffix: linux-aarch64
+
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            cpu: neoverse-n1     # AWS Graviton2 / Ampere Altra
+            suffix: linux-aarch64-neoverse-n1
+
+          # ── macOS ─────────────────────────────────────────────────────────
+          - os: macos-13          # Intel runner
+            target: x86_64-apple-darwin
+            cpu: x86-64
+            suffix: macos-x86_64
+
+          - os: macos-latest      # Apple Silicon runner (M1/M2/M3)
+            target: aarch64-apple-darwin
+            cpu: apple-m1
+            suffix: macos-aarch64
+
+          # ── Windows x86_64 ────────────────────────────────────────────────
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            cpu: x86-64
+            suffix: windows-x86_64
+
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            cpu: x86-64-v3
+            suffix: windows-x86_64-avx2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Needed to fetch the private oxidems_lib dependency.
+      # Add the private key as a repository secret named OXIDEMS_DEPLOY_KEY.
+      - name: Configure SSH for private dependency
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.OXIDEMS_DEPLOY_KEY }}
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install AArch64 cross-linker
+        if: contains(matrix.target, 'aarch64-unknown-linux')
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - name: Build
+        env:
+          # Override the target-cpu=native from .cargo/config.toml
+          RUSTFLAGS: "-C target-cpu=${{ matrix.cpu }} -A warnings"
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Stage binary (Unix)
+        if: runner.os != 'Windows'
+        run: cp target/${{ matrix.target }}/release/redshiftms redshiftms-${{ matrix.suffix }}
+
+      - name: Stage binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Copy-Item "target\${{ matrix.target }}\release\redshiftms.exe" `
+                    "redshiftms-${{ matrix.suffix }}.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: redshiftms-${{ matrix.suffix }}
+          path: redshiftms-${{ matrix.suffix }}*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

@@ -138,5 +138,6 @@ fn main() {
 
     if args.verbose {
         println!("Completed in {:?}", start_time.elapsed());
+        println!("Processed a total of {} and succesfully clustered {} spectra", spectral_experiment.total_spectra_ingested, clusters.data.len());
     }
 }
