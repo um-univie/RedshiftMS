@@ -1,18 +1,22 @@
 use clap::{Parser, ValueEnum};
 use oxidems_lib::clustering::cluster::experiment::SpectralExperiment;
-use oxidems_lib::workflow::MassTolerance;
 use oxidems_lib::clustering::ms_rt::*;
+use oxidems_lib::workflow::MassTolerance;
 use std::path::Path;
 
 #[derive(Parser, Debug)]
-#[command(name = "redshift-ms", version, about = "Mass spectrometry clustering CLI")]
+#[command(
+    name = "redshift-ms",
+    version,
+    about = "Mass spectrometry clustering CLI"
+)]
 struct Args {
     /// Input files or folders (supports shell globs like data/*.mgf)
     #[arg(required = true, value_name = "INPUTS")]
     inputs: Vec<String>,
 
     /// Experiment preset
-    #[arg(short, long, value_enum, default_value_t = Preset::Proteomics)]
+    #[arg(short, long, value_enum, default_value_t = Preset::Default)]
     preset: Preset,
 
     /// Output CSV path
@@ -20,7 +24,7 @@ struct Args {
     output: String,
 
     /// Epsilon value for the clustering engine
-    #[arg(short, long, default_value_t = 0.3)]
+    #[arg(short, long, default_value_t = 0.1)]
     epsilon: f32,
 
     /// Hash size for the engine
@@ -31,7 +35,7 @@ struct Args {
     #[arg(long, default_value_t = 20.0)]
     tolerance: f64,
 
-    /// Use PPM for tolerance (default is ppm) 
+    /// Use PPM for tolerance (default is ppm)
     #[arg(long, default_value_t = true)]
     ppm: bool,
 
@@ -53,7 +57,7 @@ struct Args {
 
     /// Print debug information
     #[arg(long, default_value_t = true)]
-    verbose: bool
+    verbose: bool,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, ValueEnum, Debug)]
@@ -66,7 +70,7 @@ enum Preset {
 fn main() {
     let args = Args::parse();
 
-    // Helpful check if for some reason required=true is bypassed or 
+    // Helpful check if for some reason required=true is bypassed or
     // you want to give specific advice on globbing
     if args.inputs.is_empty() {
         eprintln!("Error: No input files provided. Usage: redshift-ms <FILES/FOLDERS>");
@@ -82,8 +86,8 @@ fn main() {
         Preset::Default => SpectralExperiment::default(),
     };
 
-    // 2. Ingest Data 
-    // We iterate through all inputs. If it's a directory, we use the parallel 
+    // 2. Ingest Data
+    // We iterate through all inputs. If it's a directory, we use the parallel
     // folder ingester. If it's a file, we ingest it directly.
     for path_str in &args.inputs {
         let path = Path::new(path_str);
@@ -93,16 +97,19 @@ fn main() {
             spectral_experiment.ingest_file(path_str);
         } else {
             if args.verbose {
-                println!("Warning: Path {} is not a valid file or directory. Skipping.", path_str);
+                println!(
+                    "Warning: Path {} is not a valid file or directory. Skipping.",
+                    path_str
+                );
             }
         }
     }
 
     if args.verbose {
         println!(
-            "Ingested {} spectra in {} s. Kept {}", 
-            spectral_experiment.total_spectra_ingested, 
-            start_time.elapsed().as_secs_f32(), 
+            "Ingested {} spectra in {} s. Kept {}",
+            spectral_experiment.total_spectra_ingested,
+            start_time.elapsed().as_secs_f32(),
             spectral_experiment.spectra.len()
         );
     }
@@ -127,7 +134,7 @@ fn main() {
 
     // 5. Run and Write
     let clusters = spectral_experiment.cluster();
-    
+
     let final_output = if args.output.ends_with(".csv") {
         args.output
     } else {
@@ -138,6 +145,10 @@ fn main() {
 
     if args.verbose {
         println!("Completed in {:?}", start_time.elapsed());
-        println!("Processed a total of {} and succesfully clustered {} spectra", spectral_experiment.total_spectra_ingested, clusters.data.len());
+        println!(
+            "Processed a total of {} and succesfully clustered {} spectra",
+            spectral_experiment.total_spectra_ingested,
+            clusters.data.len()
+        );
     }
 }
