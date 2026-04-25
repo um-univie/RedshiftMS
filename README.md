@@ -96,8 +96,16 @@ Results are written to a CSV file. Each row corresponds to a clustered spectrum 
 ## Performance notes
 
 - Use an **AVX2** or **AVX-512** build on modern x86 hardware for the best throughput.
+- On macOS, cblas is linked and uses AMX and the GPU automatically for even faster clustering.
+- GPU support for other platforms is available through oxidems-lib but is not stable yet due to issues with wgpu.
 - The `--approx-threshold` controls the crossover to approximate nearest-neighbour search — lower it to trade accuracy for speed on large datasets.
 - Folders are ingested in parallel by default; the `--batch-threshold` controls when the parser falls back to sequential batching.
+
+## Roadmap
+
+- Parsing support for **mzML** and **mzXML** file formats.
+- **Streamed clustering** to reduce peak memory usage.
+- **Windowed clustering** to reduce redundant computation on large datasets.
 
 ## License
 
