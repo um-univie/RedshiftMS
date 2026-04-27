@@ -81,8 +81,8 @@ redshift-ms data/ --preset metabolomics --output clusters.csv
 | `-o, --output` | `results.csv` | Output CSV path |
 | `-e, --epsilon` | `0.3` | Epsilon for the clustering engine (Lower values are more accurate but limit results)|
 | `--hash-size` | `800` | Hash size for the engine (Higher values are more accurate)|
-| `--tolerance` | `20.0` | Mass tolerance value (Estimate based on the instrument) |
-| `--ppm` | `true` | Interpret tolerance as PPM (set `--ppm false` for Da) |
+| `--precursor-tolerance` | `20ppm` | Precursor mass tolerance, e.g. `20ppm` or `0.02da` |
+| `--fragment-tolerance` | `0.05da` | Fragment mass tolerance, e.g. `0.05da` or `10ppm` |
 | `--filter-unknown` | `true` | Drop spectra with unknown precursor charge |
 | `--batch-threshold` | `10000` | Spectra count above which clustering switches to sequential batches (This is purely to save memory)|
 | `--approx-threshold` | `30000` | Spectra count above which approximate nearest-neighbour matching is used |
