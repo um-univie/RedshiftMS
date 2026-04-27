@@ -3,6 +3,7 @@ use oxidems_lib::clustering::cluster::experiment::SpectralExperiment;
 use oxidems_lib::clustering::ms_rt::*;
 use oxidems_lib::workflow::MassTolerance;
 use std::path::Path;
+use std::str::FromStr;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -31,13 +32,13 @@ struct Args {
     #[arg(long, default_value_t = 800)]
     hash_size: usize,
 
-    /// Mass tolerance value
-    #[arg(long, default_value_t = 20.0)]
-    tolerance: f64,
+    /// Precursor mass tolerance (e.g. "20ppm", "0.02 Da")
+    #[arg(long, default_value = "20ppm")]
+    precursor_tolerance: Tolerance,
 
-    /// Use PPM for tolerance (default is ppm)
-    #[arg(long, default_value_t = true)]
-    ppm: bool,
+    /// Fragment mass tolerance (e.g. "0.05da", "10 ppm")
+    #[arg(long, default_value = "0.05da")]
+    fragment_tolerance: Tolerance,
 
     /// Filter unknown charges
     #[arg(long, default_value_t = true)]
@@ -60,6 +61,32 @@ struct Args {
     verbose: bool,
 }
 
+#[derive(Clone, Debug)]
+struct Tolerance(MassTolerance);
+
+impl FromStr for Tolerance {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let s = s.trim();
+        let split = s
+            .find(|c: char| c.is_alphabetic())
+            .ok_or_else(|| format!("missing unit in '{s}'; expected ppm or da"))?;
+        let (num, unit) = s.split_at(split);
+        let value: f64 = num
+            .trim()
+            .parse()
+            .map_err(|_| format!("invalid number '{}' in '{s}'", num.trim()))?;
+        match unit.trim().to_lowercase().as_str() {
+            "ppm" => Ok(Tolerance(MassTolerance::Ppm(value))),
+            "da" => Ok(Tolerance(MassTolerance::Da(value))),
+            other => Err(format!(
+                "unknown unit '{other}' in '{s}'; expected ppm or da"
+            )),
+        }
+    }
+}
+
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, ValueEnum, Debug)]
 enum Preset {
     Proteomics,
@@ -70,8 +97,6 @@ enum Preset {
 fn main() {
     let args = Args::parse();
 
-    // Helpful check if for some reason required=true is bypassed or
-    // you want to give specific advice on globbing
     if args.inputs.is_empty() {
         eprintln!("Error: No input files provided. Usage: redshift-ms <FILES/FOLDERS>");
         std::process::exit(1);
@@ -87,21 +112,17 @@ fn main() {
     };
 
     // 2. Ingest Data
-    // We iterate through all inputs. If it's a directory, we use the parallel
-    // folder ingester. If it's a file, we ingest it directly.
     for path_str in &args.inputs {
         let path = Path::new(path_str);
         if path.is_dir() {
             spectral_experiment.ingest_files_parallel(path_str);
         } else if path.is_file() {
             spectral_experiment.ingest_file(path_str);
-        } else {
-            if args.verbose {
-                println!(
-                    "Warning: Path {} is not a valid file or directory. Skipping.",
-                    path_str
-                );
-            }
+        } else if args.verbose {
+            println!(
+                "Warning: Path {} is not a valid file or directory. Skipping.",
+                path_str
+            );
         }
     }
 
@@ -123,12 +144,8 @@ fn main() {
     spectral_experiment.engine.epsilon = args.epsilon;
     spectral_experiment.engine.set_hash_size(args.hash_size);
     spectral_experiment.engine.exact = args.exact;
-
-    if args.ppm {
-        spectral_experiment.engine.mz_tolerance = MassTolerance::Ppm(args.tolerance);
-    } else {
-        spectral_experiment.engine.mz_tolerance = MassTolerance::Da(args.tolerance);
-    }
+    spectral_experiment.engine.mz_tolerance = args.precursor_tolerance.0;
+    spectral_experiment.engine.hasher.tolerance = args.fragment_tolerance.0;
 
     spectral_experiment.prepare_clustering();
 
