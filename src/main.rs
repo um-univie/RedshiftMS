@@ -1,7 +1,16 @@
 use clap::{Parser, ValueEnum};
+use mimalloc::MiMalloc;
+
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;
+
 use oxidems_lib::clustering::cluster::experiment::SpectralExperiment;
 use oxidems_lib::clustering::ms_rt::*;
-use oxidems_lib::workflow::MassTolerance;
+use oxidems_lib::workflow::{
+    FilterIntensityRelative, FilterMZ, KeepTopNPeaks, LogTransformIntensity, MassTolerance,
+    MinMZRangeFilter, MinNumberOfPeaks, RemoveCommonContaminants, RemovePrecursor,
+    SquareRootTransformIntensity,
+};
 use std::path::Path;
 use std::str::FromStr;
 
@@ -24,6 +33,18 @@ struct Args {
     #[arg(short, long, default_value = "results.csv")]
     output: String,
 
+    /// Optional: also write one consensus spectrum per cluster to this MGF
+    /// path, reconstructed from each member's original peaks (not just the
+    /// hashed vectors used for clustering). Not supported together with
+    /// --low-mem yet.
+    #[arg(long)]
+    consensus: Option<String>,
+
+    /// Bin width (Da) for merging member peaks into consensus peaks.
+    /// Defaults to the fragment tolerance in Da if not set.
+    #[arg(long)]
+    consensus_bin_width: Option<f64>,
+
     /// Epsilon value for the clustering engine
     #[arg(short, long, default_value_t = 0.1)]
     epsilon: f32,
@@ -41,7 +62,7 @@ struct Args {
     fragment_tolerance: Tolerance,
 
     /// Filter unknown charges
-    #[arg(long, default_value_t = true)]
+    #[arg(long, default_value_t = true, action = clap::ArgAction::Set, num_args = 0..=1, require_equals = false, default_missing_value = "true")]
     filter_unknown: bool,
 
     /// Threshold to transition from parallelism to sequential batch parsing
@@ -59,6 +80,98 @@ struct Args {
     /// Print debug information
     #[arg(long, default_value_t = true)]
     verbose: bool,
+
+    /// Print a breakdown of how many spectra were dropped at each pipeline stage
+    #[arg(long)]
+    filter_stats: bool,
+
+    // --- Workflow overrides ---
+    /// Minimum m/z for peak filter (overrides preset FilterMZ)
+    #[arg(long)]
+    min_mz: Option<f64>,
+
+    /// Maximum m/z for peak filter (overrides preset FilterMZ)
+    #[arg(long)]
+    max_mz: Option<f64>,
+
+    /// Minimum relative intensity threshold as fraction of base peak, e.g. 0.01
+    #[arg(long)]
+    min_relative_intensity: Option<f32>,
+
+    /// Maximum peaks to keep per spectrum
+    #[arg(long)]
+    top_n_peaks: Option<usize>,
+
+    /// Minimum peaks required per spectrum (spectra below threshold discarded)
+    #[arg(long)]
+    min_peaks: Option<usize>,
+
+    /// Minimum m/z range required per spectrum in Da (spectra below threshold discarded)
+    #[arg(long)]
+    min_mz_range: Option<f64>,
+
+    /// Tolerance for precursor peak removal in workflow (e.g. "1.5da", "20ppm")
+    #[arg(long)]
+    remove_precursor_tol: Option<Tolerance>,
+
+    /// Number of precursor isotopes to remove in workflow
+    #[arg(long)]
+    remove_precursor_isotopes: Option<i32>,
+
+    /// Tolerance for common contaminant removal (e.g. "20ppm", "0.02da")
+    #[arg(long)]
+    contaminant_tol: Option<Tolerance>,
+
+    /// Apply square root transform to intensities (adds to pipeline if not already present)
+    #[arg(long)]
+    sqrt_transform: bool,
+
+    /// Intensity transform: overrides the preset's transform (none, sqrt, log)
+    #[arg(long, value_enum)]
+    transform: Option<TransformKind>,
+
+    /// Force streaming/spill-to-disk ingest on, regardless of
+    /// --low-mem-threshold. Auto-generates --spill-dir if not given.
+    #[arg(long)]
+    low_mem: bool,
+
+    /// Estimated spectra count above which low-mem ingest kicks in
+    /// automatically (mirrors --approx-threshold). 0 always uses it.
+    #[arg(long, default_value_t = 200_000)]
+    low_mem_threshold: usize,
+
+    /// Scratch dir for low-mem shard files. Use real disk, not tmpfs.
+    /// Auto-generated and removed afterwards if not set.
+    #[arg(long)]
+    spill_dir: Option<String>,
+}
+
+/// Rough spectra count from input file sizes, no parsing pass needed.
+fn estimate_total_spectra(inputs: &[String]) -> usize {
+    let mut total_bytes: u64 = 0;
+    for path_str in inputs {
+        let path = Path::new(path_str);
+        if path.is_dir() {
+            if let Ok(entries) = std::fs::read_dir(path) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.extension().and_then(|e| e.to_str()) == Some("mgf") {
+                        total_bytes += std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+                    }
+                }
+            }
+        } else if path.is_file() {
+            total_bytes += std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        }
+    }
+    (total_bytes / oxidems_lib::io::mgf::MGF_SPECTRA_SIZE as u64) as usize
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, ValueEnum, Debug)]
+enum TransformKind {
+    None,
+    Sqrt,
+    Log,
 }
 
 #[derive(Clone, Debug)]
@@ -111,7 +224,200 @@ fn main() {
         Preset::Default => SpectralExperiment::default(),
     };
 
-    // 2. Ingest Data
+    // 1b. Apply workflow overrides
+    if args.min_mz.is_some() || args.max_mz.is_some() {
+        let min = args.min_mz.unwrap_or(50.0);
+        let max = args.max_mz.unwrap_or(1500.0);
+        spectral_experiment.workflow.replace_operation(FilterMZ::new(min, max));
+    }
+    if let Some(rel) = args.min_relative_intensity {
+        spectral_experiment
+            .workflow
+            .replace_operation(FilterIntensityRelative::new(rel));
+    }
+    if let Some(n) = args.top_n_peaks {
+        spectral_experiment
+            .workflow
+            .replace_operation(KeepTopNPeaks::new(n));
+    }
+    if let Some(n) = args.min_peaks {
+        spectral_experiment
+            .workflow
+            .replace_operation(MinNumberOfPeaks::new(n));
+    }
+    if let Some(range) = args.min_mz_range {
+        spectral_experiment
+            .workflow
+            .replace_operation(MinMZRangeFilter::new(range));
+    }
+    if args.remove_precursor_tol.is_some() || args.remove_precursor_isotopes.is_some() {
+        let tol = args
+            .remove_precursor_tol
+            .map(|t| t.0)
+            .unwrap_or(MassTolerance::Da(1.5));
+        let iso = args.remove_precursor_isotopes.unwrap_or(0);
+        spectral_experiment
+            .workflow
+            .replace_operation(RemovePrecursor::new(tol, iso));
+    }
+    if let Some(tol) = args.contaminant_tol {
+        spectral_experiment
+            .workflow
+            .replace_operation(RemoveCommonContaminants::new(tol.0));
+    }
+    if args.sqrt_transform
+        && !spectral_experiment
+            .workflow
+            .has_operation::<SquareRootTransformIntensity>()
+    {
+        spectral_experiment
+            .workflow
+            .add_operation(SquareRootTransformIntensity::new());
+    }
+
+    // --transform overrides whatever transform the preset set. sqrt/log are monotonic,
+    // so re-adding at the pipeline end is equivalent to the preset position for both
+    // top-N peak selection and the downstream cosine similarity.
+    if let Some(kind) = args.transform {
+        spectral_experiment
+            .workflow
+            .remove_operation::<SquareRootTransformIntensity>();
+        spectral_experiment
+            .workflow
+            .remove_operation::<LogTransformIntensity>();
+        match kind {
+            TransformKind::None => {}
+            TransformKind::Sqrt => spectral_experiment
+                .workflow
+                .add_operation(SquareRootTransformIntensity::new()),
+            TransformKind::Log => spectral_experiment
+                .workflow
+                .add_operation(LogTransformIntensity::new()),
+        }
+    }
+
+    let final_output = if args.output.ends_with(".csv") {
+        args.output.clone()
+    } else {
+        format!("{}.csv", args.output)
+    };
+
+    let estimated_spectra = estimate_total_spectra(&args.inputs);
+    let auto_triggered = !args.low_mem && estimated_spectra > args.low_mem_threshold;
+    let use_low_mem = args.low_mem || auto_triggered;
+
+    if args.consensus.is_some() && use_low_mem {
+        eprintln!(
+            "Error: --consensus isn't supported together with low-mem/streaming ingestion yet \
+             (auto-triggered above --low-mem-threshold {}). Raise --low-mem-threshold or drop \
+             --consensus.",
+            args.low_mem_threshold
+        );
+        std::process::exit(1);
+    }
+
+    // only remove the spill dir if we generated it ourselves
+    let (spill_dir_owned, cleanup_spill_dir) = if use_low_mem {
+        match &args.spill_dir {
+            Some(dir) => (dir.clone(), false),
+            None => (
+                std::env::temp_dir()
+                    .join(format!("redshift-ms-spill-{}", std::process::id()))
+                    .to_string_lossy()
+                    .into_owned(),
+                true,
+            ),
+        }
+    } else {
+        (String::new(), false)
+    };
+
+    if use_low_mem {
+        if auto_triggered && args.verbose {
+            println!(
+                "Estimated ~{estimated_spectra} spectra (> --low-mem-threshold {}) — auto-switching to low-mem ingestion.",
+                args.low_mem_threshold
+            );
+        }
+        if args.spill_dir.is_none() && args.verbose {
+            println!("No --spill-dir given, using {spill_dir_owned} (will be removed after clustering).");
+        }
+        let spill_dir = Path::new(&spill_dir_owned);
+
+        // set before ingest: filter_unknown_charge is checked while parsing
+        spectral_experiment.filter_unknown_charge = args.filter_unknown;
+
+        // 3. Ingest Data (streaming: spills to disk as it parses, never
+        // holds the whole dataset in RAM — see SpectralExperiment::ingest_file_low_mem)
+        for path_str in &args.inputs {
+            let path = Path::new(path_str);
+            if path.is_dir() {
+                for entry in std::fs::read_dir(path).unwrap() {
+                    let entry_path = entry.unwrap().path();
+                    if entry_path.extension().and_then(|e| e.to_str()) == Some("mgf") {
+                        spectral_experiment
+                            .ingest_file_low_mem(entry_path.to_str().unwrap(), spill_dir)
+                            .unwrap();
+                    }
+                }
+            } else if path.is_file() {
+                spectral_experiment
+                    .ingest_file_low_mem(path_str, spill_dir)
+                    .unwrap();
+            } else if args.verbose {
+                println!(
+                    "Warning: Path {} is not a valid file or directory. Skipping.",
+                    path_str
+                );
+            }
+        }
+
+        if args.verbose {
+            println!(
+                "Ingested {} spectra in {} s. Kept {}",
+                spectral_experiment.total_spectra_ingested,
+                start_time.elapsed().as_secs_f32(),
+                spectral_experiment.low_mem_keys.len()
+            );
+        }
+        if args.filter_stats {
+            println!(
+                "--filter-stats is not available in --low-mem mode (per-stage drop counts aren't tracked on this path)."
+            );
+        }
+
+        // 4. Configure Engine — identical to the normal path.
+        spectral_experiment.engine.batch_size_threshold = args.batch_threshold;
+        spectral_experiment.engine.approximate_threshold = args.approx_threshold;
+        spectral_experiment.engine.epsilon = args.epsilon;
+        spectral_experiment.engine.set_hash_size(args.hash_size);
+        spectral_experiment.engine.exact = args.exact;
+        spectral_experiment.engine.mz_tolerance = args.precursor_tolerance.0;
+        spectral_experiment.engine.hasher.tolerance = args.fragment_tolerance.0;
+
+        // 5. Partition, cluster per partition, and write — streamed.
+        let (total_clustered, num_clusters) = spectral_experiment
+            .cluster_and_write_low_mem(&final_output)
+            .unwrap();
+
+        if cleanup_spill_dir {
+            std::fs::remove_dir_all(spill_dir).ok();
+        }
+
+        if args.verbose {
+            println!("Completed in {:?}", start_time.elapsed());
+            println!(
+                "Processed a total of {} and succesfully clustered {} spectra across {} clusters",
+                spectral_experiment.total_spectra_ingested, total_clustered, num_clusters
+            );
+        }
+        return;
+    }
+
+    // set before ingest: filter_unknown_charge is checked while parsing
+    spectral_experiment.filter_unknown_charge = args.filter_unknown;
+
+    // 3. Ingest Data
     for path_str in &args.inputs {
         let path = Path::new(path_str);
         if path.is_dir() {
@@ -135,8 +441,21 @@ fn main() {
         );
     }
 
-    // 3. Configure Experiment
-    spectral_experiment.filter_unknown_charge = args.filter_unknown;
+    if args.filter_stats {
+        if spectral_experiment.filter_report.total_dropped() == 0 {
+            println!("No spectra were filtered out during preprocessing.");
+        } else {
+            println!("Spectra filtered out by pipeline stage:");
+            for (stage, count) in spectral_experiment.filter_report.stages() {
+                println!("  {:<24} {}", stage, count);
+            }
+            println!(
+                "  {:<24} {}",
+                "total", spectral_experiment.filter_report.total_dropped()
+            );
+        }
+    }
+
     spectral_experiment.engine.batch_size_threshold = args.batch_threshold;
     spectral_experiment.engine.approximate_threshold = args.approx_threshold;
 
@@ -152,13 +471,22 @@ fn main() {
     // 5. Run and Write
     let clusters = spectral_experiment.cluster();
 
-    let final_output = if args.output.ends_with(".csv") {
-        args.output
-    } else {
-        format!("{}.csv", args.output)
-    };
-
     spectral_experiment.write_results(&clusters, &final_output);
+
+    if let Some(consensus_path) = &args.consensus {
+        let bin_width = args.consensus_bin_width.unwrap_or(match args.fragment_tolerance.0 {
+            MassTolerance::Da(da) => da,
+            MassTolerance::Ppm(ppm) => 1000.0 * (ppm / 1_000_000.0),
+        });
+        match spectral_experiment.write_consensus_mgf(&clusters, consensus_path, bin_width) {
+            Ok(()) => {
+                if args.verbose {
+                    println!("Wrote consensus spectra to {consensus_path}");
+                }
+            }
+            Err(e) => eprintln!("Warning: failed to write consensus spectra: {e}"),
+        }
+    }
 
     if args.verbose {
         println!("Completed in {:?}", start_time.elapsed());

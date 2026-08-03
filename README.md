@@ -77,15 +77,16 @@ redshift-ms data/ --preset metabolomics --output clusters.csv
 
 | Flag | Default | Description |
 |---|---|---|
-| `-p, --preset` | `proteomics` | Experiment preset: `proteomics`, `metabolomics`, `default` |
+| `-p, --preset` | `default` | Experiment preset: `proteomics`, `metabolomics`, `default` |
 | `-o, --output` | `results.csv` | Output CSV path |
-| `-e, --epsilon` | `0.3` | Epsilon for the clustering engine (Lower values are more accurate but limit results)|
+| `-e, --epsilon` | `0.1` | Epsilon for the clustering engine (Lower values are more accurate but limit results)|
 | `--hash-size` | `800` | Hash size for the engine (Higher values are more accurate)|
 | `--precursor-tolerance` | `20ppm` | Precursor mass tolerance, e.g. `20ppm` or `0.02da` |
 | `--fragment-tolerance` | `0.05da` | Fragment mass tolerance, e.g. `0.05da` or `10ppm` |
 | `--filter-unknown` | `true` | Drop spectra with unknown precursor charge |
 | `--batch-threshold` | `10000` | Spectra count above which clustering switches to sequential batches (This is purely to save memory)|
 | `--approx-threshold` | `30000` | Spectra count above which approximate nearest-neighbour matching is used |
+| `--transform` | preset | Intensity transform, overrides the preset: `none`, `sqrt`, `log` |
 | `--exact` | off | Force exact matching (disables hashing below the approx-threshold, to disable approximation set the approx-threshold to 0) |
 | `--verbose` | `true` | Print progress and timing information |
 
