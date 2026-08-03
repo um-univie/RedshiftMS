@@ -2,4 +2,6 @@
 *.sh
 *.csv
 Cargo.lock
-
+publication/
+._*
+.DS_Store
