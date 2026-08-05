@@ -37,13 +37,24 @@ sudo mv redshiftms-linux-x86_64 /usr/local/bin/redshift-ms
 
 ### Build from source
 
-Requires a Rust toolchain
+Requires a Rust toolchain ([rustup](https://rustup.rs)) and, on Linux,
+`pkg-config` plus the fontconfig development headers — the plotting support in
+the underlying OxideMS library links against fontconfig:
+
+```bash
+# Debian / Ubuntu
+sudo apt install pkg-config libfontconfig-dev
+# Fedora / RHEL
+sudo dnf install pkgconf-pkg-config fontconfig-devel
+```
+
+macOS ships fontconfig via Homebrew (`brew install pkg-config fontconfig`).
 
 ```bash
 git clone https://github.com/um-univie/RedshiftMS
 cd RedshiftMS
 cargo build --release
-# binary at: target/release/redshiftms
+# binary at: target/release/redshift-ms
 ```
 
 ## Usage
