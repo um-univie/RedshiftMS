@@ -52,7 +52,7 @@ cargo build --release
 redshift-ms [OPTIONS] <INPUTS>...
 ```
 
-`INPUTS` can be individual MGF files, directories, or shell globs. Directories are ingested in parallel.
+`INPUTS` can be individual MGF or mzML files, directories, or shell globs — a directory may freely mix both formats. Directories are ingested in parallel.
 
 ```bash
 # Single file
@@ -79,7 +79,7 @@ redshift-ms data/ --preset metabolomics --output clusters.csv
 |---|---|---|
 | `-p, --preset` | `default` | Experiment preset: `proteomics`, `metabolomics`, `default` |
 | `-o, --output` | `results.csv` | Output CSV path |
-| `-e, --epsilon` | `0.1` | Epsilon for the clustering engine (Lower values are more accurate but limit results)|
+| `-e, --epsilon` | preset (0.05 proteomics, 0.5 metabolomics, 0.1 default) | Epsilon for the clustering engine (Lower values are more accurate but limit results); overrides whichever preset was selected|
 | `--hash-size` | `800` | Hash size for the engine (Higher values are more accurate)|
 | `--precursor-tolerance` | `20ppm` | Precursor mass tolerance, e.g. `20ppm` or `0.02da` |
 | `--fragment-tolerance` | `0.05da` | Fragment mass tolerance, e.g. `0.05da` or `10ppm` |
@@ -104,7 +104,7 @@ Results are written to a CSV file. Each row corresponds to a clustered spectrum 
 
 ## Roadmap
 
-- Parsing support for **mzML** and **mzXML** file formats.
+- Parsing support for **mzXML** file formats (**mzML** is already supported, mixed with `.mgf` in the same input folder).
 - **Streamed clustering** to reduce peak memory usage.
 - **Windowed clustering** to reduce redundant computation on large datasets.
 

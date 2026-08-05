@@ -45,21 +45,28 @@ struct Args {
     #[arg(long)]
     consensus_bin_width: Option<f64>,
 
-    /// Epsilon value for the clustering engine
-    #[arg(short, long, default_value_t = 0.1)]
-    epsilon: f32,
+    /// Epsilon value for the clustering engine. Unset by default so each
+    /// preset's own tuned epsilon (e.g. 0.3 for proteomics) takes effect;
+    /// passing this flag overrides whichever preset was selected.
+    #[arg(short, long)]
+    epsilon: Option<f32>,
 
-    /// Hash size for the engine
-    #[arg(long, default_value_t = 800)]
-    hash_size: usize,
+    /// Hash size for the engine. Unset by default so the selected preset's
+    /// own hash size takes effect; passing this flag overrides it.
+    #[arg(long)]
+    hash_size: Option<usize>,
 
-    /// Precursor mass tolerance (e.g. "20ppm", "0.02 Da")
-    #[arg(long, default_value = "20ppm")]
-    precursor_tolerance: Tolerance,
+    /// Precursor mass tolerance (e.g. "20ppm", "0.02 Da"). Unset by default
+    /// so the selected preset's own tolerance takes effect; passing this
+    /// flag overrides it.
+    #[arg(long)]
+    precursor_tolerance: Option<Tolerance>,
 
-    /// Fragment mass tolerance (e.g. "0.05da", "10 ppm")
-    #[arg(long, default_value = "0.05da")]
-    fragment_tolerance: Tolerance,
+    /// Fragment mass tolerance (e.g. "0.05da", "10 ppm"). Unset by default
+    /// so the selected preset's own tolerance takes effect; passing this
+    /// flag overrides it.
+    #[arg(long)]
+    fragment_tolerance: Option<Tolerance>,
 
     /// Filter unknown charges
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set, num_args = 0..=1, require_equals = false, default_missing_value = "true")]
@@ -155,7 +162,10 @@ fn estimate_total_spectra(inputs: &[String]) -> usize {
             if let Ok(entries) = std::fs::read_dir(path) {
                 for entry in entries.flatten() {
                     let p = entry.path();
-                    if p.extension().and_then(|e| e.to_str()) == Some("mgf") {
+                    if matches!(
+                        p.extension().and_then(|e| e.to_str()),
+                        Some("mgf") | Some("mzml") | Some("mzML")
+                    ) {
                         total_bytes += std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
                     }
                 }
@@ -389,11 +399,19 @@ fn main() {
         // 4. Configure Engine — identical to the normal path.
         spectral_experiment.engine.batch_size_threshold = args.batch_threshold;
         spectral_experiment.engine.approximate_threshold = args.approx_threshold;
-        spectral_experiment.engine.epsilon = args.epsilon;
-        spectral_experiment.engine.set_hash_size(args.hash_size);
+        if let Some(eps) = args.epsilon {
+            spectral_experiment.engine.epsilon = eps;
+        }
+        if let Some(hash_size) = args.hash_size {
+            spectral_experiment.engine.set_hash_size(hash_size);
+        }
         spectral_experiment.engine.exact = args.exact;
-        spectral_experiment.engine.mz_tolerance = args.precursor_tolerance.0;
-        spectral_experiment.engine.hasher.tolerance = args.fragment_tolerance.0;
+        if let Some(tol) = &args.precursor_tolerance {
+            spectral_experiment.engine.mz_tolerance = tol.0;
+        }
+        if let Some(tol) = &args.fragment_tolerance {
+            spectral_experiment.engine.hasher.tolerance = tol.0;
+        }
 
         // 5. Partition, cluster per partition, and write — streamed.
         let (total_clustered, num_clusters) = spectral_experiment
@@ -459,12 +477,21 @@ fn main() {
     spectral_experiment.engine.batch_size_threshold = args.batch_threshold;
     spectral_experiment.engine.approximate_threshold = args.approx_threshold;
 
-    // 4. Configure Engine
-    spectral_experiment.engine.epsilon = args.epsilon;
-    spectral_experiment.engine.set_hash_size(args.hash_size);
+    // 4. Configure Engine -- only override what the preset set if the user
+    // explicitly passed the corresponding flag.
+    if let Some(eps) = args.epsilon {
+        spectral_experiment.engine.epsilon = eps;
+    }
+    if let Some(hash_size) = args.hash_size {
+        spectral_experiment.engine.set_hash_size(hash_size);
+    }
     spectral_experiment.engine.exact = args.exact;
-    spectral_experiment.engine.mz_tolerance = args.precursor_tolerance.0;
-    spectral_experiment.engine.hasher.tolerance = args.fragment_tolerance.0;
+    if let Some(tol) = &args.precursor_tolerance {
+        spectral_experiment.engine.mz_tolerance = tol.0;
+    }
+    if let Some(tol) = &args.fragment_tolerance {
+        spectral_experiment.engine.hasher.tolerance = tol.0;
+    }
 
     spectral_experiment.prepare_clustering();
 
@@ -474,10 +501,12 @@ fn main() {
     spectral_experiment.write_results(&clusters, &final_output);
 
     if let Some(consensus_path) = &args.consensus {
-        let bin_width = args.consensus_bin_width.unwrap_or(match args.fragment_tolerance.0 {
-            MassTolerance::Da(da) => da,
-            MassTolerance::Ppm(ppm) => 1000.0 * (ppm / 1_000_000.0),
-        });
+        let bin_width = args.consensus_bin_width.unwrap_or(
+            match spectral_experiment.engine.hasher.tolerance {
+                MassTolerance::Da(da) => da,
+                MassTolerance::Ppm(ppm) => 1000.0 * (ppm / 1_000_000.0),
+            },
+        );
         match spectral_experiment.write_consensus_mgf(&clusters, consensus_path, bin_width) {
             Ok(()) => {
                 if args.verbose {
