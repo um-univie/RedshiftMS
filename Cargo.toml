@@ -6,13 +6,7 @@ edition = "2024"
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
 mimalloc = "0.1.52"
-# oxidems_lib = {git = "ssh://git@github.com/um-univie/oxidems-lib-dev.git", version = "0.1.0"}
-oxidems_lib = { path = "../oxidems_lib" }
-
-# Local override: build against the working oxidems_lib we are tuning/publishing,
-# which is ahead of the pinned dev repo (adds LogTransformIntensity, current presets).
-[patch."ssh://git@github.com/um-univie/oxidems-lib-dev.git"]
-oxidems_lib = { path = "../oxidems_lib" }
+oxidems_lib = { git = "https://github.com/um-univie/OxideMS", branch = "main" }
 
 [profile.release]
 strip = true
