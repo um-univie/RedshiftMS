@@ -46,7 +46,7 @@ struct Args {
     consensus_bin_width: Option<f64>,
 
     /// Epsilon value for the clustering engine. Unset by default so each
-    /// preset's own tuned epsilon (e.g. 0.3 for proteomics) takes effect;
+    /// preset's own tuned epsilon (0.05 proteomics, 0.5 metabolomics) takes effect;
     /// passing this flag overrides whichever preset was selected.
     #[arg(short, long)]
     epsilon: Option<f32>,
