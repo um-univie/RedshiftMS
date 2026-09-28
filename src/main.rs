@@ -235,10 +235,13 @@ fn main() {
     };
 
     // 1b. Apply workflow overrides
+    // The hasher's range must match the peak filter: it drops peaks outside
+    // its own range, so a wider filter alone would change nothing.
     if args.min_mz.is_some() || args.max_mz.is_some() {
-        let min = args.min_mz.unwrap_or(50.0);
-        let max = args.max_mz.unwrap_or(1500.0);
+        let min = args.min_mz.unwrap_or(spectral_experiment.engine.hasher.min_mz);
+        let max = args.max_mz.unwrap_or(spectral_experiment.engine.hasher.max_mz);
         spectral_experiment.workflow.replace_operation(FilterMZ::new(min, max));
+        spectral_experiment.engine.set_mz_range(min, max);
     }
     if let Some(rel) = args.min_relative_intensity {
         spectral_experiment
