@@ -177,6 +177,25 @@ fn estimate_total_spectra(inputs: &[String]) -> usize {
     (total_bytes / oxidems_lib::io::mgf::MGF_SPECTRA_SIZE as u64) as usize
 }
 
+/// True if any input file (or spectral file inside an input folder) is not MGF.
+fn has_non_mgf_input(inputs: &[String]) -> bool {
+    let is_mzml = |p: &Path| {
+        p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("mzml"))
+    };
+    inputs.iter().any(|path_str| {
+        let path = Path::new(path_str);
+        if path.is_dir() {
+            std::fs::read_dir(path)
+                .map(|entries| entries.flatten().any(|entry| is_mzml(&entry.path())))
+                .unwrap_or(false)
+        } else {
+            path.is_file() && is_mzml(path)
+        }
+    })
+}
+
 #[derive(Copy, Clone, PartialEq, Eq, ValueEnum, Debug)]
 enum TransformKind {
     None,
@@ -316,7 +335,20 @@ fn main() {
     };
 
     let estimated_spectra = estimate_total_spectra(&args.inputs);
-    let auto_triggered = !args.low_mem && estimated_spectra > args.low_mem_threshold;
+    let mut auto_triggered = !args.low_mem && estimated_spectra > args.low_mem_threshold;
+    // Low-mem ingestion streams MGF only; mzML would silently yield nothing.
+    if (args.low_mem || auto_triggered) && has_non_mgf_input(&args.inputs) {
+        if args.low_mem {
+            eprintln!("Error: --low-mem only supports MGF input, but mzML input was given.");
+            std::process::exit(1);
+        }
+        println!(
+            "Warning: estimated ~{estimated_spectra} spectra (> --low-mem-threshold {}), but low-mem \
+             ingestion only supports MGF; using normal in-memory ingestion for this mzML input.",
+            args.low_mem_threshold
+        );
+        auto_triggered = false;
+    }
     let use_low_mem = args.low_mem || auto_triggered;
 
     if args.consensus.is_some() && use_low_mem {
