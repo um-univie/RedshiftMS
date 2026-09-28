@@ -68,6 +68,12 @@ struct Args {
     #[arg(long)]
     fragment_tolerance: Option<Tolerance>,
 
+    /// Also write every spectrum that is in no cluster to the output, with
+    /// cluster -1: singletons and spectra removed by the preprocessing filters.
+    /// Without it, only clustered spectra are written.
+    #[arg(long)]
+    emit_all: bool,
+
     /// Filter unknown charges
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set, num_args = 0..=1, require_equals = false, default_missing_value = "true")]
     filter_unknown: bool,
@@ -391,6 +397,7 @@ fn main() {
 
         // set before ingest: filter_unknown_charge is checked while parsing
         spectral_experiment.filter_unknown_charge = args.filter_unknown;
+        spectral_experiment.emit_unclustered = args.emit_all;
 
         // 3. Ingest Data (streaming: spills to disk as it parses, never
         // holds the whole dataset in RAM — see SpectralExperiment::ingest_file_low_mem)
@@ -469,6 +476,7 @@ fn main() {
 
     // set before ingest: filter_unknown_charge is checked while parsing
     spectral_experiment.filter_unknown_charge = args.filter_unknown;
+    spectral_experiment.emit_unclustered = args.emit_all;
 
     // 3. Ingest Data
     for path_str in &args.inputs {
