@@ -90,6 +90,7 @@ redshift-ms data/ --preset metabolomics --output clusters.csv
 |---|---|---|
 | `-p, --preset` | `default` | Experiment preset: `proteomics`, `metabolomics`, `default` |
 | `-o, --output` | `results.csv` | Output CSV path |
+| `--emit-all` | off | Also write spectra that are in no cluster (singletons and spectra removed by the preprocessing filters), with cluster `-1` |
 | `-e, --epsilon` | preset (0.05 proteomics, 0.5 metabolomics, 0.1 default) | Epsilon for the clustering engine (Lower values are more accurate but limit results); overrides whichever preset was selected|
 | `--hash-size` | `800` | Hash size for the engine (Higher values are more accurate)|
 | `--precursor-tolerance` | `20ppm` | Precursor mass tolerance, e.g. `20ppm` or `0.02da` |
@@ -103,7 +104,15 @@ redshift-ms data/ --preset metabolomics --output clusters.csv
 
 ## Output
 
-Results are written to a CSV file. Each row corresponds to a clustered spectrum and includes its cluster assignment alongside the source file and spectrum metadata.
+Results are written to a CSV file with one row per clustered spectrum (per input spectrum with `--emit-all`) and the columns:
+
+`identifier,index,title,precursor_charge,precursor_mz,retention_time,cluster`
+
+- `identifier` is `mzspec:USI000000:<file>:scan:<SCANS>`, or `...:index:<index>` when a spectrum has no parseable scan number. Scan numbers can repeat within a file; `index`, the 0-based position of the spectrum in its file, cannot.
+- `title` is the spectrum's `TITLE`, quoted if it contains a comma.
+- `cluster` is `-1` for spectra in no cluster (only written with `--emit-all`).
+
+Low-memory ingestion (`--low-mem`, or automatically above `--low-mem-threshold`) streams MGF only; mzML input is always read in memory.
 
 ## Performance notes
 
