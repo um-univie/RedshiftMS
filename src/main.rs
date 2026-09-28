@@ -413,7 +413,7 @@ fn main() {
             spectral_experiment.engine.mz_tolerance = tol.0;
         }
         if let Some(tol) = &args.fragment_tolerance {
-            spectral_experiment.engine.hasher.tolerance = tol.0;
+            spectral_experiment.engine.set_fragment_tolerance(tol.0);
         }
 
         // 5. Partition, cluster per partition, and write — streamed.
@@ -493,7 +493,7 @@ fn main() {
         spectral_experiment.engine.mz_tolerance = tol.0;
     }
     if let Some(tol) = &args.fragment_tolerance {
-        spectral_experiment.engine.hasher.tolerance = tol.0;
+        spectral_experiment.engine.set_fragment_tolerance(tol.0);
     }
 
     spectral_experiment.prepare_clustering();
