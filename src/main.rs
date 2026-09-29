@@ -7,8 +7,8 @@ static GLOBAL: MiMalloc = MiMalloc;
 use oxidems_lib::clustering::cluster::experiment::SpectralExperiment;
 use oxidems_lib::clustering::ms_rt::*;
 use oxidems_lib::workflow::{
-    FilterIntensityRelative, FilterMZ, KeepTopNPeaks, LogTransformIntensity, MassTolerance,
-    MinMZRangeFilter, MinNumberOfPeaks, RemoveCommonContaminants, RemovePrecursor,
+    DropUnknownCharge, FilterIntensityRelative, FilterMZ, KeepTopNPeaks, LogTransformIntensity,
+    MassTolerance, MinMZRangeFilter, MinNumberOfPeaks, RemoveCommonContaminants, RemovePrecursor,
     SquareRootTransformIntensity,
 };
 use std::path::Path;
@@ -74,9 +74,11 @@ struct Args {
     #[arg(long)]
     emit_all: bool,
 
-    /// Filter unknown charges
-    #[arg(long, default_value_t = true, action = clap::ArgAction::Set, num_args = 0..=1, require_equals = false, default_missing_value = "true")]
-    filter_unknown: bool,
+    /// Drop spectra whose precursor charge is unknown (0) during
+    /// preprocessing. By default they are kept and clustered only with each
+    /// other.
+    #[arg(long)]
+    drop_unknown_charge: bool,
 
     /// Threshold to transition from parallelism to sequential batch parsing
     #[arg(long, default_value_t = 10000)]
@@ -303,6 +305,11 @@ fn main() {
             .workflow
             .replace_operation(RemoveCommonContaminants::new(tol.0));
     }
+    if args.drop_unknown_charge {
+        spectral_experiment
+            .workflow
+            .add_operation(DropUnknownCharge::new());
+    }
     if args.sqrt_transform
         && !spectral_experiment
             .workflow
@@ -395,8 +402,8 @@ fn main() {
         }
         let spill_dir = Path::new(&spill_dir_owned);
 
-        // set before ingest: filter_unknown_charge is checked while parsing
-        spectral_experiment.filter_unknown_charge = args.filter_unknown;
+        // set before ingest: filtered spectra are only recorded for --emit-all
+        // while parsing
         spectral_experiment.emit_unclustered = args.emit_all;
 
         // 3. Ingest Data (streaming: spills to disk as it parses, never
@@ -474,8 +481,8 @@ fn main() {
         return;
     }
 
-    // set before ingest: filter_unknown_charge is checked while parsing
-    spectral_experiment.filter_unknown_charge = args.filter_unknown;
+    // set before ingest: filtered spectra are only recorded for --emit-all
+    // while parsing
     spectral_experiment.emit_unclustered = args.emit_all;
 
     // 3. Ingest Data

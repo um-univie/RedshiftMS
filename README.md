@@ -95,7 +95,7 @@ redshift-ms data/ --preset metabolomics --output clusters.csv
 | `--hash-size` | `800` | Hash size for the engine (Higher values are more accurate)|
 | `--precursor-tolerance` | `20ppm` | Precursor mass tolerance, e.g. `20ppm` or `0.02da` |
 | `--fragment-tolerance` | `0.05da` | Fragment mass tolerance, e.g. `0.05da` or `10ppm` |
-| `--filter-unknown` | `true` | Drop spectra with unknown precursor charge |
+| `--drop-unknown-charge` | off | Drop spectra whose precursor charge is unknown (0). By default they are kept and clustered only with each other |
 | `--batch-threshold` | `10000` | Spectra count above which clustering switches to sequential batches (This is purely to save memory)|
 | `--approx-threshold` | `30000` | Spectra count above which approximate nearest-neighbour matching is used |
 | `--transform` | preset | Intensity transform, overrides the preset: `none`, `sqrt`, `log` |
