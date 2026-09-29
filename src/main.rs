@@ -104,6 +104,13 @@ struct Args {
     #[arg(long)]
     rep_min_cosine: Option<f32>,
 
+    /// How spectra are linked into clusters. single: a chain of pairs above
+    /// the similarity threshold (1 - epsilon) is enough. complete: every pair
+    /// in a cluster must reach it; clusters found by single linkage are
+    /// split by complete-linkage agglomerative clustering.
+    #[arg(long, value_enum, default_value_t = Linkage::Single)]
+    linkage: Linkage,
+
     /// Print debug information
     #[arg(long, default_value_t = true)]
     verbose: bool,
@@ -214,6 +221,12 @@ fn has_non_mgf_input(inputs: &[String]) -> bool {
             path.is_file() && is_mzml(path)
         }
     })
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, ValueEnum, Debug)]
+enum Linkage {
+    Single,
+    Complete,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, ValueEnum, Debug)]
@@ -473,6 +486,7 @@ fn main() {
         spectral_experiment.engine.exact = args.exact;
         spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
         spectral_experiment.engine.representative_floor = args.rep_min_cosine;
+        spectral_experiment.engine.complete_linkage = args.linkage == Linkage::Complete;
         if let Some(tol) = &args.precursor_tolerance {
             spectral_experiment.engine.mz_tolerance = tol.0;
         }
@@ -556,6 +570,7 @@ fn main() {
     spectral_experiment.engine.exact = args.exact;
     spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
     spectral_experiment.engine.representative_floor = args.rep_min_cosine;
+    spectral_experiment.engine.complete_linkage = args.linkage == Linkage::Complete;
     if let Some(tol) = &args.precursor_tolerance {
         spectral_experiment.engine.mz_tolerance = tol.0;
     }

@@ -101,6 +101,7 @@ redshift-ms data/ --preset metabolomics --output clusters.csv
 | `--transform` | preset | Intensity transform, overrides the preset: `none`, `sqrt`, `log`, `rank` |
 | `--exact` | off | Force exact matching (disables hashing below the approx-threshold, to disable approximation set the approx-threshold to 0) |
 | `--min-shared-peaks` | `0` | Minimum fragment peaks two spectra must share to be linked, on top of the cosine threshold (0 = off) |
+| `--linkage` | `single` | `single`: a chain of pairs above the similarity threshold (1 − epsilon) links spectra. `complete`: every pair within a cluster must reach it (clusters are split by complete-linkage agglomerative clustering on the exact cosine) |
 | `--rep-min-cosine` | off | Pick a representative (medoid) per cluster and split off members whose cosine to it is below this value; adds the `representative,rep_cosine` columns. `0` picks representatives without splitting |
 | `--verbose` | `true` | Print progress and timing information |
 
