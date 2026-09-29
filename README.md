@@ -101,6 +101,7 @@ redshift-ms data/ --preset metabolomics --output clusters.csv
 | `--transform` | preset | Intensity transform, overrides the preset: `none`, `sqrt`, `log`, `rank` |
 | `--exact` | off | Force exact matching (disables hashing below the approx-threshold, to disable approximation set the approx-threshold to 0) |
 | `--min-shared-peaks` | `0` | Minimum fragment peaks two spectra must share to be linked, on top of the cosine threshold (0 = off) |
+| `--rep-min-cosine` | off | Pick a representative (medoid) per cluster and split off members whose cosine to it is below this value; adds the `representative,rep_cosine` columns. `0` picks representatives without splitting |
 | `--verbose` | `true` | Print progress and timing information |
 
 ## Output
@@ -112,6 +113,7 @@ Results are written to a CSV file with one row per clustered spectrum (per input
 - `identifier` is `mzspec:USI000000:<file>:scan:<SCANS>`, or `...:index:<index>` when a spectrum has no parseable scan number. Scan numbers can repeat within a file; `index`, the 0-based position of the spectrum in its file, cannot.
 - `title` is the spectrum's `TITLE`, quoted if it contains a comma.
 - `cluster` is `-1` for spectra in no cluster (only written with `--emit-all`).
+- With `--rep-min-cosine`, `representative` is `true` for the one spectrum per cluster to search (listed first in its cluster) and `rep_cosine` is each member's cosine to it; both are empty for unclustered rows.
 
 Low-memory ingestion (`--low-mem`, or automatically above `--low-mem-threshold`) streams MGF only; mzML input is always read in memory.
 

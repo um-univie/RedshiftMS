@@ -97,6 +97,13 @@ struct Args {
     #[arg(long, default_value_t = 0)]
     min_shared_peaks: usize,
 
+    /// Pick a representative (the medoid) for every cluster and split off
+    /// members whose cosine to it is below this value. Adds the columns
+    /// representative,rep_cosine to the output. 0 picks representatives
+    /// without splitting.
+    #[arg(long)]
+    rep_min_cosine: Option<f32>,
+
     /// Print debug information
     #[arg(long, default_value_t = true)]
     verbose: bool,
@@ -465,6 +472,7 @@ fn main() {
         }
         spectral_experiment.engine.exact = args.exact;
         spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
+        spectral_experiment.engine.representative_floor = args.rep_min_cosine;
         if let Some(tol) = &args.precursor_tolerance {
             spectral_experiment.engine.mz_tolerance = tol.0;
         }
@@ -547,6 +555,7 @@ fn main() {
     }
     spectral_experiment.engine.exact = args.exact;
     spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
+    spectral_experiment.engine.representative_floor = args.rep_min_cosine;
     if let Some(tol) = &args.precursor_tolerance {
         spectral_experiment.engine.mz_tolerance = tol.0;
     }
