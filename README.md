@@ -100,6 +100,7 @@ redshift-ms data/ --preset metabolomics --output clusters.csv
 | `--approx-threshold` | `30000` | Spectra count above which approximate nearest-neighbour matching is used |
 | `--transform` | preset | Intensity transform, overrides the preset: `none`, `sqrt`, `log` |
 | `--exact` | off | Force exact matching (disables hashing below the approx-threshold, to disable approximation set the approx-threshold to 0) |
+| `--min-shared-peaks` | `0` | Minimum fragment peaks two spectra must share to be linked, on top of the cosine threshold (0 = off) |
 | `--verbose` | `true` | Print progress and timing information |
 
 ## Output

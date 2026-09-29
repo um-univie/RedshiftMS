@@ -92,6 +92,11 @@ struct Args {
     #[arg(long)]
     exact: bool,
 
+    /// Minimum fragment peaks two spectra must share (within the fragment
+    /// tolerance) to be linked, on top of the cosine threshold. 0 = off.
+    #[arg(long, default_value_t = 0)]
+    min_shared_peaks: usize,
+
     /// Print debug information
     #[arg(long, default_value_t = true)]
     verbose: bool,
@@ -455,6 +460,7 @@ fn main() {
             spectral_experiment.engine.set_hash_size(hash_size);
         }
         spectral_experiment.engine.exact = args.exact;
+        spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
         if let Some(tol) = &args.precursor_tolerance {
             spectral_experiment.engine.mz_tolerance = tol.0;
         }
@@ -536,6 +542,7 @@ fn main() {
         spectral_experiment.engine.set_hash_size(hash_size);
     }
     spectral_experiment.engine.exact = args.exact;
+    spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
     if let Some(tol) = &args.precursor_tolerance {
         spectral_experiment.engine.mz_tolerance = tol.0;
     }
