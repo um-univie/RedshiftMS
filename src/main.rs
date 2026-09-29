@@ -8,8 +8,8 @@ use oxidems_lib::clustering::cluster::experiment::SpectralExperiment;
 use oxidems_lib::clustering::ms_rt::*;
 use oxidems_lib::workflow::{
     DropUnknownCharge, FilterIntensityRelative, FilterMZ, KeepTopNPeaks, LogTransformIntensity,
-    MassTolerance, MinMZRangeFilter, MinNumberOfPeaks, RemoveCommonContaminants, RemovePrecursor,
-    SquareRootTransformIntensity,
+    MassTolerance, MinMZRangeFilter, MinNumberOfPeaks, RankTransformIntensity,
+    RemoveCommonContaminants, RemovePrecursor, SquareRootTransformIntensity,
 };
 use std::path::Path;
 use std::str::FromStr;
@@ -146,7 +146,7 @@ struct Args {
     #[arg(long)]
     sqrt_transform: bool,
 
-    /// Intensity transform: overrides the preset's transform (none, sqrt, log)
+    /// Intensity transform: overrides the preset's transform (none, sqrt, log, rank)
     #[arg(long, value_enum)]
     transform: Option<TransformKind>,
 
@@ -214,6 +214,7 @@ enum TransformKind {
     None,
     Sqrt,
     Log,
+    Rank,
 }
 
 #[derive(Clone, Debug)]
@@ -343,6 +344,9 @@ fn main() {
             TransformKind::Log => spectral_experiment
                 .workflow
                 .add_operation(LogTransformIntensity::new()),
+            TransformKind::Rank => spectral_experiment
+                .workflow
+                .add_operation(RankTransformIntensity::new()),
         }
     }
 

@@ -98,7 +98,7 @@ redshift-ms data/ --preset metabolomics --output clusters.csv
 | `--drop-unknown-charge` | off | Drop spectra whose precursor charge is unknown (0). By default they are kept and clustered only with each other |
 | `--batch-threshold` | `10000` | Spectra count above which clustering switches to sequential batches (This is purely to save memory)|
 | `--approx-threshold` | `30000` | Spectra count above which approximate nearest-neighbour matching is used |
-| `--transform` | preset | Intensity transform, overrides the preset: `none`, `sqrt`, `log` |
+| `--transform` | preset | Intensity transform, overrides the preset: `none`, `sqrt`, `log`, `rank` |
 | `--exact` | off | Force exact matching (disables hashing below the approx-threshold, to disable approximation set the approx-threshold to 0) |
 | `--min-shared-peaks` | `0` | Minimum fragment peaks two spectra must share to be linked, on top of the cosine threshold (0 = off) |
 | `--verbose` | `true` | Print progress and timing information |
