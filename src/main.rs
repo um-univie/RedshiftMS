@@ -189,10 +189,10 @@ fn estimate_total_spectra(inputs: &[String]) -> usize {
             if let Ok(entries) = std::fs::read_dir(path) {
                 for entry in entries.flatten() {
                     let p = entry.path();
-                    if matches!(
-                        p.extension().and_then(|e| e.to_str()),
-                        Some("mgf") | Some("mzml") | Some("mzML")
-                    ) {
+                    if p.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("mgf") || e.eq_ignore_ascii_case("mzml"))
+                    {
                         total_bytes += std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
                     }
                 }
@@ -440,18 +440,26 @@ fn main() {
         for path_str in &args.inputs {
             let path = Path::new(path_str);
             if path.is_dir() {
-                for entry in std::fs::read_dir(path).unwrap() {
-                    let entry_path = entry.unwrap().path();
-                    if entry_path.extension().and_then(|e| e.to_str()) == Some("mgf") {
-                        spectral_experiment
-                            .ingest_file_low_mem(entry_path.to_str().unwrap(), spill_dir)
-                            .unwrap();
+                if let Ok(entries) = std::fs::read_dir(path) {
+                    for entry in entries.flatten() {
+                        let entry_path = entry.path();
+                        if entry_path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|e| e.eq_ignore_ascii_case("mgf"))
+                        {
+                            if let Some(entry_str) = entry_path.to_str() {
+                                if let Err(e) = spectral_experiment.ingest_file_low_mem(entry_str, spill_dir) {
+                                    eprintln!("Warning: failed to ingest {entry_str}: {e}");
+                                }
+                            }
+                        }
                     }
                 }
             } else if path.is_file() {
-                spectral_experiment
-                    .ingest_file_low_mem(path_str, spill_dir)
-                    .unwrap();
+                if let Err(e) = spectral_experiment.ingest_file_low_mem(path_str, spill_dir) {
+                    eprintln!("Warning: failed to ingest {path_str}: {e}");
+                }
             } else if args.verbose {
                 println!(
                     "Warning: Path {} is not a valid file or directory. Skipping.",
