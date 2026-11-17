@@ -189,9 +189,10 @@ fn estimate_total_spectra(inputs: &[String]) -> usize {
             if let Ok(entries) = std::fs::read_dir(path) {
                 for entry in entries.flatten() {
                     let p = entry.path();
-                    if p.extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|e| e.eq_ignore_ascii_case("mgf") || e.eq_ignore_ascii_case("mzml"))
+                    if p.is_file()
+                        && p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                            e.eq_ignore_ascii_case("mgf") || e.eq_ignore_ascii_case("mzml")
+                        })
                     {
                         total_bytes += std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
                     }
@@ -207,9 +208,10 @@ fn estimate_total_spectra(inputs: &[String]) -> usize {
 /// True if any input file (or spectral file inside an input folder) is not MGF.
 fn has_non_mgf_input(inputs: &[String]) -> bool {
     let is_mzml = |p: &Path| {
-        p.extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("mzml"))
+        p.is_file()
+            && p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("mzml"))
     };
     inputs.iter().any(|path_str| {
         let path = Path::new(path_str);
@@ -291,9 +293,15 @@ fn main() {
     // The hasher's range must match the peak filter: it drops peaks outside
     // its own range, so a wider filter alone would change nothing.
     if args.min_mz.is_some() || args.max_mz.is_some() {
-        let min = args.min_mz.unwrap_or(spectral_experiment.engine.hasher.min_mz);
-        let max = args.max_mz.unwrap_or(spectral_experiment.engine.hasher.max_mz);
-        spectral_experiment.workflow.replace_operation(FilterMZ::new(min, max));
+        let min = args
+            .min_mz
+            .unwrap_or(spectral_experiment.engine.hasher.min_mz);
+        let max = args
+            .max_mz
+            .unwrap_or(spectral_experiment.engine.hasher.max_mz);
+        spectral_experiment
+            .workflow
+            .replace_operation(FilterMZ::new(min, max));
         spectral_experiment.engine.set_mz_range(min, max);
     }
     if let Some(rel) = args.min_relative_intensity {
@@ -377,7 +385,8 @@ fn main() {
     };
 
     let estimated_spectra = estimate_total_spectra(&args.inputs);
-    let mut auto_triggered = !args.low_mem && estimated_spectra > args.low_mem_threshold;
+    let mut auto_triggered = !args.low_mem
+        && (args.low_mem_threshold == 0 || estimated_spectra > args.low_mem_threshold);
     // Low-mem ingestion streams MGF only; mzML would silently yield nothing.
     if (args.low_mem || auto_triggered) && has_non_mgf_input(&args.inputs) {
         if args.low_mem {
@@ -385,7 +394,7 @@ fn main() {
             std::process::exit(1);
         }
         println!(
-            "Warning: estimated ~{estimated_spectra} spectra (> --low-mem-threshold {}), but low-mem \
+            "Warning: low-mem selected with ~{estimated_spectra} estimated spectra and --low-mem-threshold {}, but low-mem \
              ingestion only supports MGF; using normal in-memory ingestion for this mzML input.",
             args.low_mem_threshold
         );
@@ -422,12 +431,14 @@ fn main() {
     if use_low_mem {
         if auto_triggered && args.verbose {
             println!(
-                "Estimated ~{estimated_spectra} spectra (> --low-mem-threshold {}) — auto-switching to low-mem ingestion.",
+                "Auto-switching to low-mem ingestion (~{estimated_spectra} estimated spectra, --low-mem-threshold {}).",
                 args.low_mem_threshold
             );
         }
         if args.spill_dir.is_none() && args.verbose {
-            println!("No --spill-dir given, using {spill_dir_owned} (will be removed after clustering).");
+            println!(
+                "No --spill-dir given, using {spill_dir_owned} (will be removed after clustering)."
+            );
         }
         let spill_dir = Path::new(&spill_dir_owned);
 
@@ -443,13 +454,16 @@ fn main() {
                 if let Ok(entries) = std::fs::read_dir(path) {
                     for entry in entries.flatten() {
                         let entry_path = entry.path();
-                        if entry_path
-                            .extension()
-                            .and_then(|e| e.to_str())
-                            .is_some_and(|e| e.eq_ignore_ascii_case("mgf"))
+                        if entry_path.is_file()
+                            && entry_path
+                                .extension()
+                                .and_then(|e| e.to_str())
+                                .is_some_and(|e| e.eq_ignore_ascii_case("mgf"))
                         {
                             if let Some(entry_str) = entry_path.to_str() {
-                                if let Err(e) = spectral_experiment.ingest_file_low_mem(entry_str, spill_dir) {
+                                if let Err(e) =
+                                    spectral_experiment.ingest_file_low_mem(entry_str, spill_dir)
+                                {
                                     eprintln!("Warning: failed to ingest {entry_str}: {e}");
                                 }
                             }
@@ -559,7 +573,8 @@ fn main() {
             }
             println!(
                 "  {:<24} {}",
-                "total", spectral_experiment.filter_report.total_dropped()
+                "total",
+                spectral_experiment.filter_report.total_dropped()
             );
         }
     }
@@ -594,12 +609,12 @@ fn main() {
     spectral_experiment.write_results(&clusters, &final_output);
 
     if let Some(consensus_path) = &args.consensus {
-        let bin_width = args.consensus_bin_width.unwrap_or(
-            match spectral_experiment.engine.hasher.tolerance {
-                MassTolerance::Da(da) => da,
-                MassTolerance::Ppm(ppm) => 1000.0 * (ppm / 1_000_000.0),
-            },
-        );
+        let bin_width =
+            args.consensus_bin_width
+                .unwrap_or(match spectral_experiment.engine.hasher.tolerance {
+                    MassTolerance::Da(da) => da,
+                    MassTolerance::Ppm(ppm) => 1000.0 * (ppm / 1_000_000.0),
+                });
         match spectral_experiment.write_consensus_mgf(&clusters, consensus_path, bin_width) {
             Ok(()) => {
                 if args.verbose {
