@@ -1204,7 +1204,7 @@ dependencies = [
 [[package]]
 name = "oxidems_lib"
 version = "0.1.1"
-source = "git+https://github.com/um-univie/OxideMS?rev=a94fd15a250fdae7c22aa583aaf7f030880b2857#a94fd15a250fdae7c22aa583aaf7f030880b2857"
+source = "git+https://github.com/um-univie/OxideMS?rev=e353b2bb2d79bf295ed537e51e6fcb5d7975b3ad#e353b2bb2d79bf295ed537e51e6fcb5d7975b3ad"
 dependencies = [
  "base64",
  "bytemuck",

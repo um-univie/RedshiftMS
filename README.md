@@ -98,6 +98,8 @@ redshift-ms data/ --preset metabolomics --output clusters.csv
 | `--exact` | off | Use exact matching for partitions at or below `--approx-threshold`. To avoid approximation entirely, also set that threshold at least as high as the total input spectrum count |
 | `--min-shared-peaks` | `0` | Minimum fragment peaks two spectra must share to be linked, on top of the cosine threshold (0 = off) |
 | `--linkage` | `single` | `single`: a chain of pairs above the similarity threshold (1 − epsilon) links spectra. `complete`: every pair within a cluster must reach it (clusters are split by complete-linkage agglomerative clustering on the exact cosine) |
+| `--min-neighbor-overlap` | `0` | Keep a link between two spectra only if their neighbourhoods (the spectrum plus everything it is linked to) overlap by at least this fraction. Cuts chains through spectra that resemble two unrelated groups, such as chimeric spectra, so a larger epsilon holds the same purity (0 = off) |
+| `--overlap-measure` | `jaccard` | What the shared neighbours are measured against. `jaccard`: all neighbours of either spectrum. `smaller`: the smaller neighbourhood, which keeps spectra on the rim of a group; use with `--min-neighbor-overlap 1` |
 | `--rep-min-cosine` | off | Pick a representative (medoid) per cluster and split off members whose cosine to it is below this value; adds the `representative,rep_cosine` columns. `0` picks representatives without splitting |
 | `--verbose` | `true` | Print progress and timing information |
 | `--low-mem` | off | Force MGF ingestion to stream to disk, followed by clustering per partition |

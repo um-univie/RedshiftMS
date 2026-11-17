@@ -226,3 +226,97 @@ fn consensus_rejects_explicit_and_automatic_low_mem() {
         assert!(!fixture.0.join("consensus.mgf").exists());
     }
 }
+
+/// Two groups of three identical spectra and one spectrum carrying the peaks
+/// of both, which links to every member of each.
+const BRIDGED_MGF: &str = "\
+BEGIN IONS\nTITLE=A1\nPEPMASS=300.0\nCHARGE=1+\n100.0 1000\n150.0 800\n200.0 600\nEND IONS
+BEGIN IONS\nTITLE=A2\nPEPMASS=300.0\nCHARGE=1+\n100.0 1000\n150.0 800\n200.0 600\nEND IONS
+BEGIN IONS\nTITLE=A3\nPEPMASS=300.0\nCHARGE=1+\n100.0 1000\n150.0 800\n200.0 600\nEND IONS
+BEGIN IONS\nTITLE=B1\nPEPMASS=300.0\nCHARGE=1+\n110.0 1000\n170.0 800\n230.0 600\nEND IONS
+BEGIN IONS\nTITLE=B2\nPEPMASS=300.0\nCHARGE=1+\n110.0 1000\n170.0 800\n230.0 600\nEND IONS
+BEGIN IONS\nTITLE=B3\nPEPMASS=300.0\nCHARGE=1+\n110.0 1000\n170.0 800\n230.0 600\nEND IONS
+BEGIN IONS\nTITLE=both\nPEPMASS=300.0\nCHARGE=1+\n100.0 1000\n150.0 800\n200.0 600\n110.0 1000\n170.0 800\n230.0 600\nEND IONS
+";
+
+#[test]
+fn neighbor_overlap_separates_groups_joined_by_a_mixed_spectrum() {
+    let fixture = Fixture::new();
+    fs::create_dir(fixture.0.join("input")).unwrap();
+    fs::write(fixture.0.join("input/spectra.mgf"), BRIDGED_MGF).unwrap();
+    let clusters = |extra: &[&str]| {
+        let mut args = vec![
+            "input",
+            "--preset",
+            "metabolomics",
+            "--epsilon",
+            "0.4",
+            "--exact",
+            "--emit-all",
+            "--output",
+            "result.csv",
+        ];
+        args.extend(extra);
+        assert_success(&fixture.run(&args));
+        let rows = normalized_rows(&fs::read_to_string(fixture.0.join("result.csv")).unwrap());
+        let cluster_of = |title: &str| {
+            let row = rows
+                .iter()
+                .find(|row| row.contains(&format!(",{title},")))
+                .unwrap();
+            row.rsplit(',').next().unwrap().to_string()
+        };
+        (
+            cluster_of("A1"),
+            cluster_of("A3"),
+            cluster_of("B1"),
+            cluster_of("B3"),
+            cluster_of("both"),
+        )
+    };
+    let (a1, a3, b1, b3, _) = clusters(&[]);
+    assert!(
+        a1 == a3 && b1 == b3 && a1 == b1,
+        "the mixed spectrum chains both groups into one cluster"
+    );
+    for extra in [vec![], vec!["--low-mem", "--spill-dir", "spill"]] {
+        let mut rule = vec!["--min-neighbor-overlap", "0.6"];
+        rule.extend(&extra);
+        let (a1, a3, b1, b3, both) = clusters(&rule);
+        assert!(
+            a1 == a3 && b1 == b3 && a1 != "-1" && b1 != "-1",
+            "each group stays whole under {rule:?}"
+        );
+        assert_ne!(a1, b1, "the groups are separate under {rule:?}");
+        assert_eq!(
+            both, "-1",
+            "the mixed spectrum joins neither under {rule:?}"
+        );
+    }
+
+    // Measured against the smaller neighbourhood, a spectrum linked to every
+    // member of both groups contains each member's neighbourhood, so its
+    // links hold and the groups stay joined.
+    let (a1, a3, b1, b3, both) = clusters(&[
+        "--min-neighbor-overlap",
+        "1",
+        "--overlap-measure",
+        "smaller",
+    ]);
+    assert!(a1 == a3 && b1 == b3 && a1 == b1 && a1 == both);
+}
+
+#[test]
+fn neighbor_overlap_outside_zero_to_one_is_rejected() {
+    let fixture = Fixture::new();
+    fixture.write_mgf();
+    let output = fixture.run(&[
+        "input folder",
+        "--min-neighbor-overlap",
+        "1.5",
+        "--output",
+        "result.csv",
+    ]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("between 0 and 1"));
+}

@@ -4,6 +4,7 @@ use mimalloc::MiMalloc;
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
 
+use oxidems_lib::clustering::cluster::engine::OverlapMeasure;
 use oxidems_lib::clustering::cluster::experiment::SpectralExperiment;
 use oxidems_lib::clustering::ms_rt::*;
 use oxidems_lib::workflow::{
@@ -110,6 +111,21 @@ struct Args {
     /// split by complete-linkage agglomerative clustering.
     #[arg(long, value_enum, default_value_t = Linkage::Single)]
     linkage: Linkage,
+
+    /// Keep a link between two spectra only if their neighbourhoods overlap
+    /// by at least this fraction (0 to 1). A spectrum's neighbourhood is
+    /// itself plus the spectra it is linked to. Cuts chains through spectra
+    /// that resemble two otherwise unrelated groups, such as chimeric
+    /// spectra, and so allows a larger epsilon at the same purity. 0 = off.
+    #[arg(long, default_value_t = 0.0, value_parser = parse_fraction)]
+    min_neighbor_overlap: f32,
+
+    /// What the shared neighbours are measured against. jaccard: all
+    /// neighbours of either spectrum. smaller: the smaller of the two
+    /// neighbourhoods, which keeps spectra on the rim of a group; use it
+    /// with --min-neighbor-overlap 1.
+    #[arg(long, value_enum, default_value_t = OverlapMeasureArg::Jaccard)]
+    overlap_measure: OverlapMeasureArg,
 
     /// Print debug information
     #[arg(long, default_value_t = true)]
@@ -229,6 +245,29 @@ fn has_non_mgf_input(inputs: &[String]) -> bool {
 enum Linkage {
     Single,
     Complete,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, ValueEnum, Debug)]
+enum OverlapMeasureArg {
+    Jaccard,
+    Smaller,
+}
+
+impl From<OverlapMeasureArg> for OverlapMeasure {
+    fn from(measure: OverlapMeasureArg) -> Self {
+        match measure {
+            OverlapMeasureArg::Jaccard => OverlapMeasure::Jaccard,
+            OverlapMeasureArg::Smaller => OverlapMeasure::Smaller,
+        }
+    }
+}
+
+fn parse_fraction(text: &str) -> Result<f32, String> {
+    match text.parse::<f32>() {
+        Ok(value) if (0.0..=1.0).contains(&value) => Ok(value),
+        Ok(_) => Err("must be between 0 and 1".to_string()),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, ValueEnum, Debug)]
@@ -509,6 +548,8 @@ fn main() {
         spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
         spectral_experiment.engine.representative_floor = args.rep_min_cosine;
         spectral_experiment.engine.complete_linkage = args.linkage == Linkage::Complete;
+        spectral_experiment.engine.min_neighbor_overlap = args.min_neighbor_overlap;
+        spectral_experiment.engine.overlap_measure = args.overlap_measure.into();
         if let Some(tol) = &args.precursor_tolerance {
             spectral_experiment.engine.mz_tolerance = tol.0;
         }
@@ -594,6 +635,8 @@ fn main() {
     spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
     spectral_experiment.engine.representative_floor = args.rep_min_cosine;
     spectral_experiment.engine.complete_linkage = args.linkage == Linkage::Complete;
+    spectral_experiment.engine.min_neighbor_overlap = args.min_neighbor_overlap;
+    spectral_experiment.engine.overlap_measure = args.overlap_measure.into();
     if let Some(tol) = &args.precursor_tolerance {
         spectral_experiment.engine.mz_tolerance = tol.0;
     }
