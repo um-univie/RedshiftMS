@@ -221,6 +221,17 @@ fn estimate_total_spectra(inputs: &[String]) -> usize {
     (total_bytes / oxidems_lib::io::mgf::MGF_SPECTRA_SIZE as u64) as usize
 }
 
+/// Reads `path` once and discards the bytes, so that its pages are in the
+/// page cache when the parser maps it. Errors are ignored here; the parser
+/// reports them when it opens the file.
+fn prefetch_into_page_cache(path: &str) {
+    use std::io::Read;
+    if let Ok(mut file) = std::fs::File::open(path) {
+        let mut buf = vec![0u8; 1 << 20];
+        while matches!(file.read(&mut buf), Ok(n) if n > 0) {}
+    }
+}
+
 /// True if any input file (or spectral file inside an input folder) is not MGF.
 fn has_non_mgf_input(inputs: &[String]) -> bool {
     let is_mzml = |p: &Path| {
@@ -487,6 +498,7 @@ fn main() {
 
         // 3. Ingest Data (streaming: spills to disk as it parses, never
         // holds the whole dataset in RAM — see SpectralExperiment::ingest_file_low_mem)
+        let mut mgf_files: Vec<String> = Vec::new();
         for path_str in &args.inputs {
             let path = Path::new(path_str);
             if path.is_dir() {
@@ -500,19 +512,13 @@ fn main() {
                                 .is_some_and(|e| e.eq_ignore_ascii_case("mgf"))
                         {
                             if let Some(entry_str) = entry_path.to_str() {
-                                if let Err(e) =
-                                    spectral_experiment.ingest_file_low_mem(entry_str, spill_dir)
-                                {
-                                    eprintln!("Warning: failed to ingest {entry_str}: {e}");
-                                }
+                                mgf_files.push(entry_str.to_string());
                             }
                         }
                     }
                 }
             } else if path.is_file() {
-                if let Err(e) = spectral_experiment.ingest_file_low_mem(path_str, spill_dir) {
-                    eprintln!("Warning: failed to ingest {path_str}: {e}");
-                }
+                mgf_files.push(path_str.clone());
             } else if args.verbose {
                 println!(
                     "Warning: Path {} is not a valid file or directory. Skipping.",
@@ -520,6 +526,22 @@ fn main() {
                 );
             }
         }
+        // Each file is parsed in parallel once it is in memory, but reading it
+        // from disk is serial. Read the next file into the page cache while the
+        // current one is parsed, so the parser does not wait on the disk.
+        std::thread::scope(|scope| {
+            for (i, file) in mgf_files.iter().enumerate() {
+                let prefetch = mgf_files
+                    .get(i + 1)
+                    .map(|next| scope.spawn(move || prefetch_into_page_cache(next)));
+                if let Err(e) = spectral_experiment.ingest_file_low_mem(file, spill_dir) {
+                    eprintln!("Warning: failed to ingest {file}: {e}");
+                }
+                if let Some(handle) = prefetch {
+                    handle.join().ok();
+                }
+            }
+        });
 
         if args.verbose {
             println!(
