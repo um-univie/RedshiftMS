@@ -63,7 +63,7 @@ cargo build --release
 redshift-ms [OPTIONS] <INPUTS>...
 ```
 
-`INPUTS` can be individual MGF or mzML files, directories, or shell globs — a directory may freely mix both formats. Directories are ingested in parallel.
+`INPUTS` can be individual MGF or mzML files, directories, or shell globs — a directory may freely mix both formats. Inputs are ingested in parallel, whether given as files or directories, including in low-memory mode.
 
 ```bash
 # Single file

@@ -56,6 +56,16 @@ struct Args {
     #[arg(long)]
     hash_size: Option<usize>,
 
+    /// Partitions with at least this many spectra are clustered by the exact
+    /// precursor-mass windowed search instead of one all-pairs similarity
+    /// matrix. Both give identical clusters; this only trades speed. Default 256.
+    #[arg(long)]
+    windowed_min_partition: Option<usize>,
+
+    /// Block size (rows) of the windowed search's matrix products. Default 256.
+    #[arg(long)]
+    windowed_block_size: Option<usize>,
+
     /// Precursor mass tolerance (e.g. "20ppm", "0.02 Da"). Unset by default
     /// so the selected preset's own tolerance takes effect; passing this
     /// flag overrides it.
@@ -359,21 +369,24 @@ fn main() {
 
         // 3. Ingest Data (streaming: spills to disk as it parses, never
         // holds the whole dataset in RAM — see SpectralExperiment::ingest_file_low_mem)
+        // All inputs in one parallel pass (directories contribute their .mgf
+        // files, sorted by name; files are taken as given, in order).
+        let mut low_mem_inputs: Vec<String> = Vec::new();
         for path_str in &args.inputs {
             let path = Path::new(path_str);
             if path.is_dir() {
-                for entry in std::fs::read_dir(path).unwrap() {
-                    let entry_path = entry.unwrap().path();
-                    if entry_path.extension().and_then(|e| e.to_str()) == Some("mgf") {
-                        spectral_experiment
-                            .ingest_file_low_mem(entry_path.to_str().unwrap(), spill_dir)
-                            .unwrap();
-                    }
-                }
+                let mut files: Vec<String> = std::fs::read_dir(path)
+                    .unwrap()
+                    .filter_map(|e| {
+                        let p = e.ok()?.path();
+                        (p.extension().and_then(|e| e.to_str()) == Some("mgf"))
+                            .then(|| p.to_str().unwrap().to_string())
+                    })
+                    .collect();
+                files.sort();
+                low_mem_inputs.extend(files);
             } else if path.is_file() {
-                spectral_experiment
-                    .ingest_file_low_mem(path_str, spill_dir)
-                    .unwrap();
+                low_mem_inputs.push(path_str.clone());
             } else if args.verbose {
                 println!(
                     "Warning: Path {} is not a valid file or directory. Skipping.",
@@ -381,6 +394,9 @@ fn main() {
                 );
             }
         }
+        spectral_experiment
+            .ingest_files_low_mem(&low_mem_inputs, spill_dir)
+            .unwrap();
 
         if args.verbose {
             println!(
@@ -404,6 +420,12 @@ fn main() {
         }
         if let Some(hash_size) = args.hash_size {
             spectral_experiment.engine.set_hash_size(hash_size);
+        }
+        if let Some(n) = args.windowed_min_partition {
+            spectral_experiment.engine.windowed_min_partition = n;
+        }
+        if let Some(b) = args.windowed_block_size {
+            spectral_experiment.engine.windowed_block_size = b;
         }
         spectral_experiment.engine.exact = args.exact;
         if let Some(tol) = &args.precursor_tolerance {
@@ -435,20 +457,18 @@ fn main() {
     // set before ingest: filter_unknown_charge is checked while parsing
     spectral_experiment.filter_unknown_charge = args.filter_unknown;
 
-    // 3. Ingest Data
+    // 3. Ingest Data: all inputs in one parallel pass (directories contribute
+    // their spectral files, sorted by name; files are taken as given, in order).
     for path_str in &args.inputs {
-        let path = Path::new(path_str);
-        if path.is_dir() {
-            spectral_experiment.ingest_files_parallel(path_str);
-        } else if path.is_file() {
-            spectral_experiment.ingest_file(path_str);
-        } else if args.verbose {
+        if !Path::new(path_str).exists() && args.verbose {
             println!(
                 "Warning: Path {} is not a valid file or directory. Skipping.",
                 path_str
             );
         }
     }
+    let input_paths = oxidems_lib::clustering::cluster::experiment::collect_spectral_paths(&args.inputs);
+    spectral_experiment.ingest_paths_parallel(input_paths);
 
     if args.verbose {
         println!(
@@ -484,6 +504,12 @@ fn main() {
     }
     if let Some(hash_size) = args.hash_size {
         spectral_experiment.engine.set_hash_size(hash_size);
+    }
+    if let Some(n) = args.windowed_min_partition {
+        spectral_experiment.engine.windowed_min_partition = n;
+    }
+    if let Some(b) = args.windowed_block_size {
+        spectral_experiment.engine.windowed_block_size = b;
     }
     spectral_experiment.engine.exact = args.exact;
     if let Some(tol) = &args.precursor_tolerance {
