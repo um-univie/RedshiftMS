@@ -221,17 +221,6 @@ fn estimate_total_spectra(inputs: &[String]) -> usize {
     (total_bytes / oxidems_lib::io::mgf::MGF_SPECTRA_SIZE as u64) as usize
 }
 
-/// Reads `path` once and discards the bytes, so that its pages are in the
-/// page cache when the parser maps it. Errors are ignored here; the parser
-/// reports them when it opens the file.
-fn prefetch_into_page_cache(path: &str) {
-    use std::io::Read;
-    if let Ok(mut file) = std::fs::File::open(path) {
-        let mut buf = vec![0u8; 1 << 20];
-        while matches!(file.read(&mut buf), Ok(n) if n > 0) {}
-    }
-}
-
 /// True if any input file (or spectral file inside an input folder) is not MGF.
 fn has_non_mgf_input(inputs: &[String]) -> bool {
     let is_mzml = |p: &Path| {
@@ -503,19 +492,19 @@ fn main() {
             let path = Path::new(path_str);
             if path.is_dir() {
                 if let Ok(entries) = std::fs::read_dir(path) {
-                    for entry in entries.flatten() {
-                        let entry_path = entry.path();
-                        if entry_path.is_file()
-                            && entry_path
-                                .extension()
-                                .and_then(|e| e.to_str())
-                                .is_some_and(|e| e.eq_ignore_ascii_case("mgf"))
-                        {
-                            if let Some(entry_str) = entry_path.to_str() {
-                                mgf_files.push(entry_str.to_string());
-                            }
-                        }
-                    }
+                    let mut dir_files: Vec<String> = entries
+                        .flatten()
+                        .map(|entry| entry.path())
+                        .filter(|p| {
+                            p.is_file()
+                                && p.extension()
+                                    .and_then(|e| e.to_str())
+                                    .is_some_and(|e| e.eq_ignore_ascii_case("mgf"))
+                        })
+                        .filter_map(|p| p.to_str().map(str::to_string))
+                        .collect();
+                    dir_files.sort();
+                    mgf_files.extend(dir_files);
                 }
             } else if path.is_file() {
                 mgf_files.push(path_str.clone());
@@ -526,22 +515,14 @@ fn main() {
                 );
             }
         }
-        // Each file is parsed in parallel once it is in memory, but reading it
-        // from disk is serial. Read the next file into the page cache while the
-        // current one is parsed, so the parser does not wait on the disk.
-        std::thread::scope(|scope| {
-            for (i, file) in mgf_files.iter().enumerate() {
-                let prefetch = mgf_files
-                    .get(i + 1)
-                    .map(|next| scope.spawn(move || prefetch_into_page_cache(next)));
-                if let Err(e) = spectral_experiment.ingest_file_low_mem(file, spill_dir) {
-                    eprintln!("Warning: failed to ingest {file}: {e}");
-                }
-                if let Some(handle) = prefetch {
-                    handle.join().ok();
-                }
-            }
-        });
+        // All inputs in one parallel pass: files are mapped and parsed
+        // concurrently, in bounded groups (see ingest_files_low_mem). Files
+        // from a directory are taken in name order so ids do not depend on
+        // directory-listing order.
+        if let Err(e) = spectral_experiment.ingest_files_low_mem(&mgf_files, spill_dir) {
+            eprintln!("Error: low-memory ingestion failed: {e}");
+            std::process::exit(1);
+        }
 
         if args.verbose {
             println!(
@@ -602,20 +583,18 @@ fn main() {
     // while parsing
     spectral_experiment.emit_unclustered = args.emit_all;
 
-    // 3. Ingest Data
+    // 3. Ingest Data: all inputs in one parallel pass (directories contribute
+    // their spectral files, sorted by name; files are taken as given, in order).
     for path_str in &args.inputs {
-        let path = Path::new(path_str);
-        if path.is_dir() {
-            spectral_experiment.ingest_files_parallel(path_str);
-        } else if path.is_file() {
-            spectral_experiment.ingest_file(path_str);
-        } else if args.verbose {
+        if !Path::new(path_str).exists() && args.verbose {
             println!(
                 "Warning: Path {} is not a valid file or directory. Skipping.",
                 path_str
             );
         }
     }
+    let input_paths = oxidems_lib::clustering::cluster::experiment::collect_spectral_paths(&args.inputs);
+    spectral_experiment.ingest_paths_parallel(input_paths);
 
     if args.verbose {
         println!(

@@ -60,7 +60,8 @@ redshift-ms [OPTIONS] <INPUTS>...
 `INPUTS` can be individual MGF or mzML files or directories. A directory may
 freely mix both formats and is read non-recursively. Shells such as Bash expand
 globs before invoking the CLI; for Windows shells that do not expand them, pass
-the directory or explicit filenames. Directories are ingested in parallel.
+the directory or explicit filenames. All inputs are ingested in one parallel
+pass, whether given as files or directories, including in low-memory mode.
 
 ```bash
 # Single file
