@@ -120,6 +120,30 @@ struct Args {
     #[arg(long, default_value_t = 0.0, value_parser = parse_fraction)]
     min_neighbor_overlap: f32,
 
+    /// Retention-time tolerance in seconds: spectra further apart in
+    /// retention time are never linked. Unset (default) ignores retention
+    /// time. Only meaningful when all inputs share one chromatography.
+    #[arg(long)]
+    rt_tolerance: Option<f32>,
+
+    /// EXPERIMENTAL. Expected number of spurious links per spectrum; when
+    /// set, each partition derives its own similarity threshold from its
+    /// candidate count instead of using epsilon, so the false-link rate does
+    /// not grow with replication depth. Unset (default) uses epsilon.
+    #[arg(long)]
+    adaptive_alpha: Option<f32>,
+
+    /// Minimum neighbours (including the spectrum itself) for a DBSCAN core
+    /// point. Default 2.
+    #[arg(long)]
+    min_neighbors: Option<usize>,
+
+    /// Train the IVF quantizer of very dense partitions by spherical e-means
+    /// for this many epochs instead of Lloyd iterations. Unset (default)
+    /// uses Lloyd.
+    #[arg(long)]
+    ivf_emeans_epochs: Option<f32>,
+
     /// What the shared neighbours are measured against. jaccard: all
     /// neighbours of either spectrum. smaller: the smaller of the two
     /// neighbourhoods, which keeps spectra on the rim of a group; use it
@@ -484,6 +508,7 @@ fn main() {
         // set before ingest: filtered spectra are only recorded for --emit-all
         // while parsing
         spectral_experiment.emit_unclustered = args.emit_all;
+        spectral_experiment.tool_version = Some(env!("CARGO_PKG_VERSION").to_string());
 
         // 3. Ingest Data (streaming: spills to disk as it parses, never
         // holds the whole dataset in RAM — see SpectralExperiment::ingest_file_low_mem)
@@ -553,6 +578,19 @@ fn main() {
         spectral_experiment.engine.complete_linkage = args.linkage == Linkage::Complete;
         spectral_experiment.engine.min_neighbor_overlap = args.min_neighbor_overlap;
         spectral_experiment.engine.overlap_measure = args.overlap_measure.into();
+        if args.rt_tolerance.is_some() {
+            spectral_experiment.engine.rt_tolerance = args.rt_tolerance;
+        }
+        if args.adaptive_alpha.is_some() {
+            spectral_experiment.engine.adaptive_alpha = args.adaptive_alpha;
+        }
+        if let Some(n) = args.min_neighbors {
+            spectral_experiment.engine.min_neighbors = n;
+        }
+        if let Some(epochs) = args.ivf_emeans_epochs {
+            spectral_experiment.engine.ivf_training =
+                oxidems_lib::clustering::k_cluster_ivf::IvfTraining::EMeans { epochs };
+        }
         if let Some(tol) = &args.precursor_tolerance {
             spectral_experiment.engine.mz_tolerance = tol.0;
         }
@@ -582,6 +620,7 @@ fn main() {
     // set before ingest: filtered spectra are only recorded for --emit-all
     // while parsing
     spectral_experiment.emit_unclustered = args.emit_all;
+    spectral_experiment.tool_version = Some(env!("CARGO_PKG_VERSION").to_string());
 
     // 3. Ingest Data: all inputs in one parallel pass (directories contribute
     // their spectral files, sorted by name; files are taken as given, in order).
@@ -638,6 +677,19 @@ fn main() {
     spectral_experiment.engine.complete_linkage = args.linkage == Linkage::Complete;
     spectral_experiment.engine.min_neighbor_overlap = args.min_neighbor_overlap;
     spectral_experiment.engine.overlap_measure = args.overlap_measure.into();
+    if args.rt_tolerance.is_some() {
+        spectral_experiment.engine.rt_tolerance = args.rt_tolerance;
+    }
+    if args.adaptive_alpha.is_some() {
+        spectral_experiment.engine.adaptive_alpha = args.adaptive_alpha;
+    }
+    if let Some(n) = args.min_neighbors {
+        spectral_experiment.engine.min_neighbors = n;
+    }
+    if let Some(epochs) = args.ivf_emeans_epochs {
+        spectral_experiment.engine.ivf_training =
+            oxidems_lib::clustering::k_cluster_ivf::IvfTraining::EMeans { epochs };
+    }
     if let Some(tol) = &args.precursor_tolerance {
         spectral_experiment.engine.mz_tolerance = tol.0;
     }
