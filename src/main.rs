@@ -4,7 +4,7 @@ use mimalloc::MiMalloc;
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
 
-use oxidems_lib::clustering::cluster::engine::OverlapMeasure;
+use oxidems_lib::clustering::cluster::engine::{LinkageSimilarity, OverlapMeasure};
 use oxidems_lib::clustering::cluster::experiment::SpectralExperiment;
 use oxidems_lib::clustering::ms_rt::*;
 use oxidems_lib::workflow::{
@@ -111,6 +111,13 @@ struct Args {
     /// split by complete-linkage agglomerative clustering.
     #[arg(long, value_enum, default_value_t = Linkage::Single)]
     linkage: Linkage,
+
+    /// Similarities that complete linkage and --rep-min-cosine work on.
+    /// exact: recompute the exact cosine between all members of each
+    /// cluster. graph: reuse the similarities computed while finding the
+    /// links, treating unlinked pairs as 0; no second pass over the peaks.
+    #[arg(long, value_enum, default_value_t = LinkageSimilarityArg::Exact)]
+    linkage_similarity: LinkageSimilarityArg,
 
     /// Keep a link between two spectra only if their neighbourhoods overlap
     /// by at least this fraction (0 to 1). A spectrum's neighbourhood is
@@ -275,6 +282,21 @@ enum Linkage {
 enum OverlapMeasureArg {
     Jaccard,
     Smaller,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, ValueEnum, Debug)]
+enum LinkageSimilarityArg {
+    Exact,
+    Graph,
+}
+
+impl From<LinkageSimilarityArg> for LinkageSimilarity {
+    fn from(similarity: LinkageSimilarityArg) -> Self {
+        match similarity {
+            LinkageSimilarityArg::Exact => LinkageSimilarity::Exact,
+            LinkageSimilarityArg::Graph => LinkageSimilarity::Graph,
+        }
+    }
 }
 
 impl From<OverlapMeasureArg> for OverlapMeasure {
@@ -576,6 +598,7 @@ fn main() {
         spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
         spectral_experiment.engine.representative_floor = args.rep_min_cosine;
         spectral_experiment.engine.complete_linkage = args.linkage == Linkage::Complete;
+        spectral_experiment.engine.linkage_similarity = args.linkage_similarity.into();
         spectral_experiment.engine.min_neighbor_overlap = args.min_neighbor_overlap;
         spectral_experiment.engine.overlap_measure = args.overlap_measure.into();
         if args.rt_tolerance.is_some() {
@@ -675,6 +698,7 @@ fn main() {
     spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
     spectral_experiment.engine.representative_floor = args.rep_min_cosine;
     spectral_experiment.engine.complete_linkage = args.linkage == Linkage::Complete;
+    spectral_experiment.engine.linkage_similarity = args.linkage_similarity.into();
     spectral_experiment.engine.min_neighbor_overlap = args.min_neighbor_overlap;
     spectral_experiment.engine.overlap_measure = args.overlap_measure.into();
     if args.rt_tolerance.is_some() {
