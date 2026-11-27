@@ -47,7 +47,7 @@ struct Args {
     consensus_bin_width: Option<f64>,
 
     /// Epsilon value for the clustering engine. Unset by default so each
-    /// preset's own tuned epsilon (0.05 proteomics, 0.5 metabolomics) takes effect;
+    /// preset's own tuned epsilon (0.05 proteomics, 0.3 metabolomics) takes effect;
     /// passing this flag overrides whichever preset was selected.
     #[arg(short, long)]
     epsilon: Option<f32>,
@@ -108,16 +108,18 @@ struct Args {
     /// How spectra are linked into clusters. single: a chain of pairs above
     /// the similarity threshold (1 - epsilon) is enough. complete: every pair
     /// in a cluster must reach it; clusters found by single linkage are
-    /// split by complete-linkage agglomerative clustering.
-    #[arg(long, value_enum, default_value_t = Linkage::Single)]
-    linkage: Linkage,
+    /// split by complete-linkage agglomerative clustering. Unset: the
+    /// preset's choice (complete for metabolomics, single otherwise).
+    #[arg(long, value_enum)]
+    linkage: Option<Linkage>,
 
     /// Similarities that complete linkage and --rep-min-cosine work on.
     /// exact: recompute the exact cosine between all members of each
     /// cluster. graph: reuse the similarities computed while finding the
     /// links, treating unlinked pairs as 0; no second pass over the peaks.
-    #[arg(long, value_enum, default_value_t = LinkageSimilarityArg::Exact)]
-    linkage_similarity: LinkageSimilarityArg,
+    /// Unset: the preset's choice (exact).
+    #[arg(long, value_enum)]
+    linkage_similarity: Option<LinkageSimilarityArg>,
 
     /// Keep a link between two spectra only if their neighbourhoods overlap
     /// by at least this fraction (0 to 1). A spectrum's neighbourhood is
@@ -597,8 +599,12 @@ fn main() {
         spectral_experiment.engine.exact = args.exact;
         spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
         spectral_experiment.engine.representative_floor = args.rep_min_cosine;
-        spectral_experiment.engine.complete_linkage = args.linkage == Linkage::Complete;
-        spectral_experiment.engine.linkage_similarity = args.linkage_similarity.into();
+        if let Some(linkage) = args.linkage {
+            spectral_experiment.engine.complete_linkage = linkage == Linkage::Complete;
+        }
+        if let Some(similarity) = args.linkage_similarity {
+            spectral_experiment.engine.linkage_similarity = similarity.into();
+        }
         spectral_experiment.engine.min_neighbor_overlap = args.min_neighbor_overlap;
         spectral_experiment.engine.overlap_measure = args.overlap_measure.into();
         if args.rt_tolerance.is_some() {
@@ -697,8 +703,12 @@ fn main() {
     spectral_experiment.engine.exact = args.exact;
     spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
     spectral_experiment.engine.representative_floor = args.rep_min_cosine;
-    spectral_experiment.engine.complete_linkage = args.linkage == Linkage::Complete;
-    spectral_experiment.engine.linkage_similarity = args.linkage_similarity.into();
+    if let Some(linkage) = args.linkage {
+        spectral_experiment.engine.complete_linkage = linkage == Linkage::Complete;
+    }
+    if let Some(similarity) = args.linkage_similarity {
+        spectral_experiment.engine.linkage_similarity = similarity.into();
+    }
     spectral_experiment.engine.min_neighbor_overlap = args.min_neighbor_overlap;
     spectral_experiment.engine.overlap_measure = args.overlap_measure.into();
     if args.rt_tolerance.is_some() {

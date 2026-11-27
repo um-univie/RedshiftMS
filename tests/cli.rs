@@ -249,6 +249,10 @@ fn neighbor_overlap_separates_groups_joined_by_a_mixed_spectrum() {
             "input",
             "--preset",
             "metabolomics",
+            // The preset links by complete linkage, which already splits the
+            // bridge; this test is about the overlap rule on single linkage.
+            "--linkage",
+            "single",
             "--epsilon",
             "0.4",
             "--exact",
