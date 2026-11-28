@@ -47,7 +47,7 @@ struct Args {
     consensus_bin_width: Option<f64>,
 
     /// Epsilon value for the clustering engine. Unset by default so each
-    /// preset's own tuned epsilon (0.05 proteomics, 0.3 metabolomics) takes effect;
+    /// preset's own tuned epsilon (0.3 proteomics and metabolomics, 0.1 default) takes effect;
     /// passing this flag overrides whichever preset was selected.
     #[arg(short, long)]
     epsilon: Option<f32>,
@@ -109,7 +109,8 @@ struct Args {
     /// the similarity threshold (1 - epsilon) is enough. complete: every pair
     /// in a cluster must reach it; clusters found by single linkage are
     /// split by complete-linkage agglomerative clustering. Unset: the
-    /// preset's choice (complete for metabolomics, single otherwise).
+    /// preset's choice (complete for proteomics and metabolomics, single for
+    /// the default preset).
     #[arg(long, value_enum)]
     linkage: Option<Linkage>,
 
@@ -117,7 +118,8 @@ struct Args {
     /// exact: recompute the exact cosine between all members of each
     /// cluster. graph: reuse the similarities computed while finding the
     /// links, treating unlinked pairs as 0; no second pass over the peaks.
-    /// Unset: the preset's choice (graph for metabolomics, exact otherwise).
+    /// Unset: the preset's choice (graph for proteomics and metabolomics,
+    /// exact for the default preset).
     #[arg(long, value_enum)]
     linkage_similarity: Option<LinkageSimilarityArg>,
 

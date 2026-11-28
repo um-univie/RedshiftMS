@@ -88,7 +88,7 @@ redshift-ms data/ --preset metabolomics --output clusters.csv
 | `-p, --preset` | `default` | Experiment preset: `proteomics`, `metabolomics`, `default` |
 | `-o, --output` | `results.csv` | Output CSV path |
 | `--emit-all` | off | Also write spectra that are in no cluster (singletons and spectra removed by the preprocessing filters), with cluster `-1` |
-| `-e, --epsilon` | preset (0.05 proteomics, 0.3 metabolomics, 0.1 default) | Epsilon for the clustering engine (Lower values are more accurate but limit results); overrides whichever preset was selected|
+| `-e, --epsilon` | preset (0.3 proteomics and metabolomics, 0.1 default) | Epsilon for the clustering engine (Lower values are more accurate but limit results); overrides whichever preset was selected|
 | `--hash-size` | `800` | Hash size for the engine (Higher values are more accurate)|
 | `--precursor-tolerance` | `20ppm` | Precursor mass tolerance, e.g. `20ppm` or `0.02da` |
 | `--fragment-tolerance` | `0.05da` | Fragment mass tolerance, e.g. `0.05da` or `10ppm` |
@@ -98,8 +98,8 @@ redshift-ms data/ --preset metabolomics --output clusters.csv
 | `--transform` | preset | Intensity transform, overrides the preset: `none`, `sqrt`, `log`, `rank` |
 | `--exact` | off | Use exact matching for partitions at or below `--approx-threshold`. To avoid approximation entirely, also set that threshold at least as high as the total input spectrum count |
 | `--min-shared-peaks` | `0` | Minimum fragment peaks two spectra must share to be linked, on top of the cosine threshold (0 = off) |
-| `--linkage` | preset (`complete` metabolomics, `single` otherwise) | `single`: a chain of pairs above the similarity threshold (1 − epsilon) links spectra. `complete`: every pair within a cluster must reach it (clusters are split by complete-linkage agglomerative clustering) |
-| `--linkage-similarity` | preset (`graph` metabolomics, `exact` otherwise) | Similarities complete linkage and `--rep-min-cosine` use. `exact`: recompute the exact cosine between all members of each cluster. `graph`: reuse the similarities computed while finding the links (unlinked pairs count as 0), no second pass |
+| `--linkage` | preset (`complete` proteomics and metabolomics, `single` default) | `single`: a chain of pairs above the similarity threshold (1 − epsilon) links spectra. `complete`: every pair within a cluster must reach it (clusters are split by complete-linkage agglomerative clustering) |
+| `--linkage-similarity` | preset (`graph` proteomics and metabolomics, `exact` default) | Similarities complete linkage and `--rep-min-cosine` use. `exact`: recompute the exact cosine between all members of each cluster. `graph`: reuse the similarities computed while finding the links (unlinked pairs count as 0), no second pass |
 | `--min-neighbor-overlap` | `0` | Keep a link between two spectra only if their neighbourhoods (the spectrum plus everything it is linked to) overlap by at least this fraction. Cuts chains through spectra that resemble two unrelated groups, such as chimeric spectra, so a larger epsilon holds the same purity (0 = off) |
 | `--overlap-measure` | `jaccard` | What the shared neighbours are measured against. `jaccard`: all neighbours of either spectrum. `smaller`: the smaller neighbourhood, which keeps spectra on the rim of a group; use with `--min-neighbor-overlap 1` |
 | `--rep-min-cosine` | off | Pick a representative (medoid) per cluster and split off members whose cosine to it is below this value; adds the `representative,rep_cosine` columns. `0` picks representatives without splitting |
