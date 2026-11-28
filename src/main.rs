@@ -117,7 +117,7 @@ struct Args {
     /// exact: recompute the exact cosine between all members of each
     /// cluster. graph: reuse the similarities computed while finding the
     /// links, treating unlinked pairs as 0; no second pass over the peaks.
-    /// Unset: the preset's choice (exact).
+    /// Unset: the preset's choice (graph for metabolomics, exact otherwise).
     #[arg(long, value_enum)]
     linkage_similarity: Option<LinkageSimilarityArg>,
 
