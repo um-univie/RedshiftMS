@@ -6,7 +6,7 @@ edition = "2024"
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
 mimalloc = "0.1.52"
-oxidems_lib = { git = "https://github.com/um-univie/OxideMS", branch = "main" }
+oxidems_lib = { git = "https://github.com/um-univie/OxideMS", rev = "e353b2bb2d79bf295ed537e51e6fcb5d7975b3ad", default-features = false }
 
 [profile.release]
 strip = true
