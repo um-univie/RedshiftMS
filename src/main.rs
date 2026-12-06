@@ -4,7 +4,7 @@ use mimalloc::MiMalloc;
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
 
-use oxidems_lib::clustering::cluster::engine::OverlapMeasure;
+use oxidems_lib::clustering::cluster::engine::{LinkageSimilarity, OverlapMeasure};
 use oxidems_lib::clustering::cluster::experiment::SpectralExperiment;
 use oxidems_lib::clustering::ms_rt::*;
 use oxidems_lib::workflow::{
@@ -47,7 +47,7 @@ struct Args {
     consensus_bin_width: Option<f64>,
 
     /// Epsilon value for the clustering engine. Unset by default so each
-    /// preset's own tuned epsilon (0.05 proteomics, 0.5 metabolomics) takes effect;
+    /// preset's own tuned epsilon (0.3 proteomics and metabolomics, 0.1 default) takes effect;
     /// passing this flag overrides whichever preset was selected.
     #[arg(short, long)]
     epsilon: Option<f32>,
@@ -108,9 +108,20 @@ struct Args {
     /// How spectra are linked into clusters. single: a chain of pairs above
     /// the similarity threshold (1 - epsilon) is enough. complete: every pair
     /// in a cluster must reach it; clusters found by single linkage are
-    /// split by complete-linkage agglomerative clustering.
-    #[arg(long, value_enum, default_value_t = Linkage::Single)]
-    linkage: Linkage,
+    /// split by complete-linkage agglomerative clustering. Unset: the
+    /// preset's choice (complete for proteomics and metabolomics, single for
+    /// the default preset).
+    #[arg(long, value_enum)]
+    linkage: Option<Linkage>,
+
+    /// Similarities that complete linkage and --rep-min-cosine work on.
+    /// exact: recompute the exact cosine between all members of each
+    /// cluster. graph: reuse the similarities computed while finding the
+    /// links, treating unlinked pairs as 0; no second pass over the peaks.
+    /// Unset: the preset's choice (graph for proteomics and metabolomics,
+    /// exact for the default preset).
+    #[arg(long, value_enum)]
+    linkage_similarity: Option<LinkageSimilarityArg>,
 
     /// Keep a link between two spectra only if their neighbourhoods overlap
     /// by at least this fraction (0 to 1). A spectrum's neighbourhood is
@@ -119,6 +130,30 @@ struct Args {
     /// spectra, and so allows a larger epsilon at the same purity. 0 = off.
     #[arg(long, default_value_t = 0.0, value_parser = parse_fraction)]
     min_neighbor_overlap: f32,
+
+    /// Retention-time tolerance in seconds: spectra further apart in
+    /// retention time are never linked. Unset (default) ignores retention
+    /// time. Only meaningful when all inputs share one chromatography.
+    #[arg(long)]
+    rt_tolerance: Option<f32>,
+
+    /// EXPERIMENTAL. Expected number of spurious links per spectrum; when
+    /// set, each partition derives its own similarity threshold from its
+    /// candidate count instead of using epsilon, so the false-link rate does
+    /// not grow with replication depth. Unset (default) uses epsilon.
+    #[arg(long)]
+    adaptive_alpha: Option<f32>,
+
+    /// Minimum neighbours (including the spectrum itself) for a DBSCAN core
+    /// point. Default 2.
+    #[arg(long)]
+    min_neighbors: Option<usize>,
+
+    /// Train the IVF quantizer of very dense partitions by spherical e-means
+    /// for this many epochs instead of Lloyd iterations. Unset (default)
+    /// uses Lloyd.
+    #[arg(long)]
+    ivf_emeans_epochs: Option<f32>,
 
     /// What the shared neighbours are measured against. jaccard: all
     /// neighbours of either spectrum. smaller: the smaller of the two
@@ -221,17 +256,6 @@ fn estimate_total_spectra(inputs: &[String]) -> usize {
     (total_bytes / oxidems_lib::io::mgf::MGF_SPECTRA_SIZE as u64) as usize
 }
 
-/// Reads `path` once and discards the bytes, so that its pages are in the
-/// page cache when the parser maps it. Errors are ignored here; the parser
-/// reports them when it opens the file.
-fn prefetch_into_page_cache(path: &str) {
-    use std::io::Read;
-    if let Ok(mut file) = std::fs::File::open(path) {
-        let mut buf = vec![0u8; 1 << 20];
-        while matches!(file.read(&mut buf), Ok(n) if n > 0) {}
-    }
-}
-
 /// True if any input file (or spectral file inside an input folder) is not MGF.
 fn has_non_mgf_input(inputs: &[String]) -> bool {
     let is_mzml = |p: &Path| {
@@ -262,6 +286,21 @@ enum Linkage {
 enum OverlapMeasureArg {
     Jaccard,
     Smaller,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, ValueEnum, Debug)]
+enum LinkageSimilarityArg {
+    Exact,
+    Graph,
+}
+
+impl From<LinkageSimilarityArg> for LinkageSimilarity {
+    fn from(similarity: LinkageSimilarityArg) -> Self {
+        match similarity {
+            LinkageSimilarityArg::Exact => LinkageSimilarity::Exact,
+            LinkageSimilarityArg::Graph => LinkageSimilarity::Graph,
+        }
+    }
 }
 
 impl From<OverlapMeasureArg> for OverlapMeasure {
@@ -495,6 +534,7 @@ fn main() {
         // set before ingest: filtered spectra are only recorded for --emit-all
         // while parsing
         spectral_experiment.emit_unclustered = args.emit_all;
+        spectral_experiment.tool_version = Some(env!("CARGO_PKG_VERSION").to_string());
 
         // 3. Ingest Data (streaming: spills to disk as it parses, never
         // holds the whole dataset in RAM — see SpectralExperiment::ingest_file_low_mem)
@@ -503,19 +543,19 @@ fn main() {
             let path = Path::new(path_str);
             if path.is_dir() {
                 if let Ok(entries) = std::fs::read_dir(path) {
-                    for entry in entries.flatten() {
-                        let entry_path = entry.path();
-                        if entry_path.is_file()
-                            && entry_path
-                                .extension()
-                                .and_then(|e| e.to_str())
-                                .is_some_and(|e| e.eq_ignore_ascii_case("mgf"))
-                        {
-                            if let Some(entry_str) = entry_path.to_str() {
-                                mgf_files.push(entry_str.to_string());
-                            }
-                        }
-                    }
+                    let mut dir_files: Vec<String> = entries
+                        .flatten()
+                        .map(|entry| entry.path())
+                        .filter(|p| {
+                            p.is_file()
+                                && p.extension()
+                                    .and_then(|e| e.to_str())
+                                    .is_some_and(|e| e.eq_ignore_ascii_case("mgf"))
+                        })
+                        .filter_map(|p| p.to_str().map(str::to_string))
+                        .collect();
+                    dir_files.sort();
+                    mgf_files.extend(dir_files);
                 }
             } else if path.is_file() {
                 mgf_files.push(path_str.clone());
@@ -526,22 +566,14 @@ fn main() {
                 );
             }
         }
-        // Each file is parsed in parallel once it is in memory, but reading it
-        // from disk is serial. Read the next file into the page cache while the
-        // current one is parsed, so the parser does not wait on the disk.
-        std::thread::scope(|scope| {
-            for (i, file) in mgf_files.iter().enumerate() {
-                let prefetch = mgf_files
-                    .get(i + 1)
-                    .map(|next| scope.spawn(move || prefetch_into_page_cache(next)));
-                if let Err(e) = spectral_experiment.ingest_file_low_mem(file, spill_dir) {
-                    eprintln!("Warning: failed to ingest {file}: {e}");
-                }
-                if let Some(handle) = prefetch {
-                    handle.join().ok();
-                }
-            }
-        });
+        // All inputs in one parallel pass: files are mapped and parsed
+        // concurrently, in bounded groups (see ingest_files_low_mem). Files
+        // from a directory are taken in name order so ids do not depend on
+        // directory-listing order.
+        if let Err(e) = spectral_experiment.ingest_files_low_mem(&mgf_files, spill_dir) {
+            eprintln!("Error: low-memory ingestion failed: {e}");
+            std::process::exit(1);
+        }
 
         if args.verbose {
             println!(
@@ -569,9 +601,27 @@ fn main() {
         spectral_experiment.engine.exact = args.exact;
         spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
         spectral_experiment.engine.representative_floor = args.rep_min_cosine;
-        spectral_experiment.engine.complete_linkage = args.linkage == Linkage::Complete;
+        if let Some(linkage) = args.linkage {
+            spectral_experiment.engine.complete_linkage = linkage == Linkage::Complete;
+        }
+        if let Some(similarity) = args.linkage_similarity {
+            spectral_experiment.engine.linkage_similarity = similarity.into();
+        }
         spectral_experiment.engine.min_neighbor_overlap = args.min_neighbor_overlap;
         spectral_experiment.engine.overlap_measure = args.overlap_measure.into();
+        if args.rt_tolerance.is_some() {
+            spectral_experiment.engine.rt_tolerance = args.rt_tolerance;
+        }
+        if args.adaptive_alpha.is_some() {
+            spectral_experiment.engine.adaptive_alpha = args.adaptive_alpha;
+        }
+        if let Some(n) = args.min_neighbors {
+            spectral_experiment.engine.min_neighbors = n;
+        }
+        if let Some(epochs) = args.ivf_emeans_epochs {
+            spectral_experiment.engine.ivf_training =
+                oxidems_lib::clustering::k_cluster_ivf::IvfTraining::EMeans { epochs };
+        }
         if let Some(tol) = &args.precursor_tolerance {
             spectral_experiment.engine.mz_tolerance = tol.0;
         }
@@ -601,21 +651,21 @@ fn main() {
     // set before ingest: filtered spectra are only recorded for --emit-all
     // while parsing
     spectral_experiment.emit_unclustered = args.emit_all;
+    spectral_experiment.tool_version = Some(env!("CARGO_PKG_VERSION").to_string());
 
-    // 3. Ingest Data
+    // 3. Ingest Data: all inputs in one parallel pass (directories contribute
+    // their spectral files, sorted by name; files are taken as given, in order).
     for path_str in &args.inputs {
-        let path = Path::new(path_str);
-        if path.is_dir() {
-            spectral_experiment.ingest_files_parallel(path_str);
-        } else if path.is_file() {
-            spectral_experiment.ingest_file(path_str);
-        } else if args.verbose {
+        if !Path::new(path_str).exists() && args.verbose {
             println!(
                 "Warning: Path {} is not a valid file or directory. Skipping.",
                 path_str
             );
         }
     }
+    let input_paths =
+        oxidems_lib::clustering::cluster::experiment::collect_spectral_paths(&args.inputs);
+    spectral_experiment.ingest_paths_parallel(input_paths);
 
     if args.verbose {
         println!(
@@ -656,9 +706,27 @@ fn main() {
     spectral_experiment.engine.exact = args.exact;
     spectral_experiment.engine.min_shared_peaks = args.min_shared_peaks;
     spectral_experiment.engine.representative_floor = args.rep_min_cosine;
-    spectral_experiment.engine.complete_linkage = args.linkage == Linkage::Complete;
+    if let Some(linkage) = args.linkage {
+        spectral_experiment.engine.complete_linkage = linkage == Linkage::Complete;
+    }
+    if let Some(similarity) = args.linkage_similarity {
+        spectral_experiment.engine.linkage_similarity = similarity.into();
+    }
     spectral_experiment.engine.min_neighbor_overlap = args.min_neighbor_overlap;
     spectral_experiment.engine.overlap_measure = args.overlap_measure.into();
+    if args.rt_tolerance.is_some() {
+        spectral_experiment.engine.rt_tolerance = args.rt_tolerance;
+    }
+    if args.adaptive_alpha.is_some() {
+        spectral_experiment.engine.adaptive_alpha = args.adaptive_alpha;
+    }
+    if let Some(n) = args.min_neighbors {
+        spectral_experiment.engine.min_neighbors = n;
+    }
+    if let Some(epochs) = args.ivf_emeans_epochs {
+        spectral_experiment.engine.ivf_training =
+            oxidems_lib::clustering::k_cluster_ivf::IvfTraining::EMeans { epochs };
+    }
     if let Some(tol) = &args.precursor_tolerance {
         spectral_experiment.engine.mz_tolerance = tol.0;
     }
