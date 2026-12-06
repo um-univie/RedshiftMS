@@ -663,7 +663,8 @@ fn main() {
             );
         }
     }
-    let input_paths = oxidems_lib::clustering::cluster::experiment::collect_spectral_paths(&args.inputs);
+    let input_paths =
+        oxidems_lib::clustering::cluster::experiment::collect_spectral_paths(&args.inputs);
     spectral_experiment.ingest_paths_parallel(input_paths);
 
     if args.verbose {
