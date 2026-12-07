@@ -4,10 +4,10 @@ use mimalloc::MiMalloc;
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
 
-use oxidems_lib::clustering::cluster::engine::{LinkageSimilarity, OverlapMeasure};
-use oxidems_lib::clustering::cluster::experiment::SpectralExperiment;
-use oxidems_lib::clustering::ms_rt::*;
-use oxidems_lib::workflow::{
+use oxidems::clustering::cluster::engine::{LinkageSimilarity, OverlapMeasure};
+use oxidems::clustering::cluster::experiment::SpectralExperiment;
+use oxidems::clustering::ms_rt::*;
+use oxidems::workflow::{
     DropUnknownCharge, FilterIntensityRelative, FilterMZ, KeepTopNPeaks, LogTransformIntensity,
     MassTolerance, MinMZRangeFilter, MinNumberOfPeaks, RankTransformIntensity,
     RemoveCommonContaminants, RemovePrecursor, SquareRootTransformIntensity,
@@ -253,7 +253,7 @@ fn estimate_total_spectra(inputs: &[String]) -> usize {
             total_bytes += std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         }
     }
-    (total_bytes / oxidems_lib::io::mgf::MGF_SPECTRA_SIZE as u64) as usize
+    (total_bytes / oxidems::io::mgf::MGF_SPECTRA_SIZE as u64) as usize
 }
 
 /// True if any input file (or spectral file inside an input folder) is not MGF.
@@ -620,7 +620,7 @@ fn main() {
         }
         if let Some(epochs) = args.ivf_emeans_epochs {
             spectral_experiment.engine.ivf_training =
-                oxidems_lib::clustering::k_cluster_ivf::IvfTraining::EMeans { epochs };
+                oxidems::clustering::k_cluster_ivf::IvfTraining::EMeans { epochs };
         }
         if let Some(tol) = &args.precursor_tolerance {
             spectral_experiment.engine.mz_tolerance = tol.0;
@@ -664,7 +664,7 @@ fn main() {
         }
     }
     let input_paths =
-        oxidems_lib::clustering::cluster::experiment::collect_spectral_paths(&args.inputs);
+        oxidems::clustering::cluster::experiment::collect_spectral_paths(&args.inputs);
     spectral_experiment.ingest_paths_parallel(input_paths);
 
     if args.verbose {
@@ -725,7 +725,7 @@ fn main() {
     }
     if let Some(epochs) = args.ivf_emeans_epochs {
         spectral_experiment.engine.ivf_training =
-            oxidems_lib::clustering::k_cluster_ivf::IvfTraining::EMeans { epochs };
+            oxidems::clustering::k_cluster_ivf::IvfTraining::EMeans { epochs };
     }
     if let Some(tol) = &args.precursor_tolerance {
         spectral_experiment.engine.mz_tolerance = tol.0;
