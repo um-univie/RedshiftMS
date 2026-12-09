@@ -1173,9 +1173,9 @@ dependencies = [
 
 [[package]]
 name = "oxidems"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "adc82794b8857388ef76e530a1fd34193592a4a7c7b24a9f9012eb79a5d4afa7"
+checksum = "083e726e2d93aece56285376e80f74020b22c2c878d41b424f44e1798b7222b3"
 dependencies = [
  "base64",
  "bytemuck",
